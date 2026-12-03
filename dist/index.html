@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#132238" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <title>相鉄バス 浜7系統 3Dシミュレーター | sotetsu-bus-sim</title>
+    <script type="module" crossorigin src="./assets/index-CncKJ8KA.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BSPmzJkB.css">
+  </head>
+  <body>
+    <canvas id="sim-canvas"></canvas>
+
+    <!-- スタート画面 -->
+    <div id="start-screen" class="screen-overlay">
+      <div class="start-card">
+        <header class="start-header">
+          <div class="brand-badge">SOTETSU BUS 3D SIMULATOR</div>
+          <h1>相鉄バス 横浜営業所路線シミュレーター</h1>
+          <p id="start-route-subtitle" class="route-subtitle">横浜駅西口発着 実在8路線（浜7・浜1［西菅田/小机/新横浜］・浜11［上星川/釜台第3］・浜13・浜83）国土地理院標高反映</p>
+          <div class="status-row">
+            <span id="route-load-status" class="pill-info">路線データ読込中...</span>
+            <span id="sw-status-badge" class="pill-sw">SW確認中...</span>
+          </div>
+        </header>
+
+        <section class="setup-section">
+          <h2>1. 路線系統・運行方向を選択</h2>
+          <div class="route-select-row">
+            <label for="route-select">運行系統:</label>
+            <select id="route-select" class="route-select">
+              <option value="hama7">浜7系統（横浜駅西口 ⇔ 横浜車庫）</option>
+              <option value="hama1">浜1系統（横浜駅西口 ⇔ 西菅田団地）</option>
+              <option value="hama1_kozukue">浜1系統（横浜駅西口 ⇔ 小机駅）</option>
+              <option value="hama1_shinyokohama">浜1系統（横浜駅西口 ⇔ 新横浜駅）</option>
+              <option value="hama11">浜11系統（横浜駅西口 ⇔ 上星川駅・釜台経由）</option>
+              <option value="hama11_kamadai3">浜11系統 区間便（横浜駅西口 ⇔ 釜台住宅第3）</option>
+              <option value="hama13">浜13系統（横浜駅西口 ⇔ 上星川駅・羽沢経由）</option>
+              <option value="hama83">浜83系統（横浜駅西口 ⇔ 上菅田東部公園）</option>
+            </select>
+          </div>
+          <div class="dir-grid">
+            <button type="button" class="choice-btn selected" data-dir="outbound">
+              <strong id="dir-out-title">往路：横浜駅西口 → 横浜車庫</strong>
+              <span id="dir-out-sub">岡野町・浅間下・北軽井沢・三ツ沢公園 経由（上り坂基調）</span>
+            </button>
+            <button type="button" class="choice-btn" data-dir="inbound">
+              <strong id="dir-in-title">復路：横浜車庫 → 横浜駅西口</strong>
+              <span id="dir-in-sub">片倉町入口・三ツ沢公園・北軽井沢・浅間下 経由（下り坂基調）</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="setup-section passing-menu-box">
+          <div class="passing-menu-head">
+            <span class="passing-badge">離合・狭隘クリアランス検証</span>
+            <div class="passing-dir-pills">
+              <button type="button" class="pass-dir-btn selected" data-pass-dir="outbound">下り：市沢町 → 環2市沢下町</button>
+              <button type="button" class="pass-dir-btn" data-pass-dir="inbound">上り：環2市沢下町 → 市沢町</button>
+            </div>
+          </div>
+          <button type="button" id="btn-start-passing-mode" class="btn-passing-mode">
+            <strong>【検証】狭隘区間 離合テスト（市沢町〜環2市沢下町）</strong>
+            <span>市沢小学校入口交差点〜環2市沢下町｜15cm縁石＆可変幅員(最狭6.1m)・真上俯瞰[T]・cm距離レーザー計測</span>
+          </button>
+        </section>
+
+        <section class="setup-section">
+          <h2>2. 車両を選択</h2>
+          <div class="bus-grid">
+            <button type="button" class="bus-card selected" data-bus="erga">
+              <div class="bus-tag">ISUZU ERGA / 2609号車</div>
+              <strong>いすゞ エルガ（ノンステップ）</strong>
+              <p>角型ヘッドライト＆フラットマスク。直4ターボの重厚な低速トルクと前輪オーバーハングの鋭い旋回特性。</p>
+            </button>
+            <button type="button" class="bus-card" data-bus="aerostar">
+              <div class="bus-tag">FUSO AERO STAR / 2564号車</div>
+              <strong>三菱ふそう エアロスター</strong>
+              <p>縦型異形ライト＆セーフティ窓の現行フェイス。マイルドなアクセル応答と独特の直6サウンド・シフトショック。</p>
+            </button>
+          </div>
+        </section>
+
+        <footer class="start-footer">
+          <div class="quality-wrap">
+            <label for="quality-select">描画負荷:</label>
+            <select id="quality-select">
+              <option value="auto">自動（端末最適化）</option>
+              <option value="low">軽量（Retroid Pocket 4 Pro / Android推奨・ミラー30fps省電力）</option>
+              <option value="standard">標準（PC向け・ミラー3枚稼働）</option>
+              <option value="high">高品質（影＋全建物）</option>
+            </select>
+            <label class="mirror-opt-label"><input type="checkbox" id="mirror-half-rate" /> ミラー省電力（30fps間引き）</label>
+          </div>
+          <div class="start-actions">
+            <button type="button" id="btn-menu-cal" class="btn-secondary">🎮 コントローラー設定</button>
+            <button type="button" id="btn-menu-fullscreen" class="btn-secondary">⛶ フルスクリーン</button>
+            <button type="button" id="btn-start-sim" class="btn-primary" disabled>運行開始 ▶</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 運転中HUD -->
+    <div id="hud-root" class="hud-root hidden">
+      <div id="hud-signal-banner" class="hud-signal-banner hidden" role="alert"></div>
+      <div class="hud-top">
+        <div class="hud-panel next-stop-box">
+          <div class="next-stop-head">
+            <span id="hud-route-badge" class="badge-route">浜7</span>
+            <span id="hud-next-stop" class="next-stop-name">1/8 横浜駅西口 ▶ 2/8 岡野町</span>
+            <span id="hud-stop-dist" class="stop-dist">始発</span>
+            <span id="hud-passengers" class="passenger-badge">乗客: 0名</span>
+          </div>
+          <div class="progress-track"><div id="hud-progress-fill" class="progress-fill"></div></div>
+          <div class="next-stop-sub">
+            <span id="hud-stop-request" class="stop-req-lamp">つぎ とまります</span>
+            <span id="hud-road-name" class="road-label">県道13号</span>
+          </div>
+          <div id="hud-boarding-info" class="boarding-info hidden"></div>
+          <div id="passing-measure-hud" class="passing-measure-hud hidden">
+            <div class="pm-item">
+              <span class="pm-label">① 左歩道縁石</span>
+              <strong id="pass-curb-cm" class="pm-value">-- cm</strong>
+              <small id="pass-tire-status" class="pm-sub">タイヤ正常</small>
+            </div>
+            <div class="pm-item">
+              <span class="pm-label">② 対向バス最短</span>
+              <strong id="pass-oncoming-cm" class="pm-value">-- cm</strong>
+              <small id="pass-oncoming-kind" class="pm-sub">車体/ミラー</small>
+            </div>
+            <div class="pm-item pm-meta">
+              <span class="pm-label">現在車道有効幅員</span>
+              <strong id="pass-road-width" class="pm-value-sm">-- m</strong>
+              <small id="pass-ai-status" class="pm-sub">モード: 理論限界</small>
+            </div>
+          </div>
+        </div>
+
+        <div id="hud-eval-popup" class="hud-eval-popup hidden"></div>
+
+        <div class="hud-top-right">
+          <canvas id="hud-minimap" width="150" height="115"></canvas>
+          <div class="hud-util-btns">
+            <button type="button" id="btn-hud-fullscreen" title="フルスクリーン">⛶</button>
+            <button type="button" id="btn-hud-cal" title="コントローラー設定">🎮</button>
+            <button type="button" id="btn-hud-mute" title="音量切替">🔊</button>
+            <button type="button" id="btn-hud-reset" title="道路復帰 [R]">↺</button>
+            <button type="button" id="btn-hud-menu" title="メニュー">≡</button>
+          </div>
+          <div id="passing-panel" class="passing-panel hidden">
+            <div class="pp-header">
+              <span>離合検証パネル</span>
+              <button type="button" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
+            </div>
+            <div class="pp-row">
+              <button type="button" id="btn-pass-topdown" class="pp-btn">真上俯瞰 [T]</button>
+              <button type="button" id="btn-pass-zoom-in" class="pp-btn pp-sm">＋</button>
+              <button type="button" id="btn-pass-zoom-out" class="pp-btn pp-sm">－</button>
+              <button type="button" id="btn-pass-follow" class="pp-btn active">追従</button>
+              <button type="button" id="btn-pass-overlay" class="pp-btn active">ガイド</button>
+            </div>
+            <div class="pp-mode-grid">
+              <button type="button" class="pp-mode-btn active" data-pass-mode="limit">理論限界(15cm)</button>
+              <button type="button" class="pp-mode-btn" data-pass-mode="ai">通常AI(40cm)</button>
+              <button type="button" class="pp-mode-btn" data-pass-mode="static">任意固定(停止)</button>
+            </div>
+            <div id="pass-static-row" class="pp-slider-row">
+              <label for="pass-static-slider">配置位置: <span id="pass-static-val">58%</span></label>
+              <input id="pass-static-slider" type="range" min="0" max="100" step="1" value="58" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="hud-guidance" class="hud-guidance">安全運転で走行中</div>
+
+      <div class="hud-bottom">
+        <div class="hud-meters">
+          <div class="meter-speed"><span id="hud-speed">0</span><small>km/h</small></div>
+          <div class="meter-meta">
+            <span id="hud-gear" class="meta-pill">D1</span>
+            <span id="hud-air" class="meta-pill">820 kPa</span>
+            <span id="hud-grade" class="meta-pill">勾配 0.0%</span>
+            <span id="hud-safe-score" class="meta-pill safe-score-pill">安全 1000pt</span>
+            <span id="hud-speed-warn" class="meta-pill speed-warn-pill hidden">速度注意</span>
+          </div>
+        </div>
+
+        <div class="hud-switches">
+          <button type="button" id="btn-sw-winker-l" class="sw-btn">◀ 左[Z]</button>
+          <button type="button" id="btn-sw-hazard" class="sw-btn">⚠ ﾊｻﾞｰﾄﾞ[H]</button>
+          <button type="button" id="btn-sw-winker-r" class="sw-btn">右[X] ▶</button>
+          <button type="button" id="btn-sw-front-door" class="sw-btn">前扉[1]</button>
+          <button type="button" id="btn-sw-mid-door" class="sw-btn">中扉[2]</button>
+          <button type="button" id="btn-sw-kneeling" class="sw-btn">ﾆｰﾘﾝｸﾞ[K]</button>
+          <button type="button" id="btn-sw-parking" class="sw-btn">駐車[P]</button>
+          <button type="button" id="btn-sw-reverse" class="sw-btn">R[V]</button>
+          <button type="button" id="btn-sw-dest" class="sw-btn">幕[M]</button>
+          <button type="button" id="btn-sw-camera" class="sw-btn">視点[C]</button>
+          <button type="button" id="btn-sw-topdown" class="sw-btn">俯瞰[T]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- コントローラーキャリブレーションモーダル -->
+    <div id="calibration-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>コントローラー・ペダル設定（GT Force / Retroid Pocket 4 Pro対応）</h2>
+          <button type="button" id="btn-cal-close" class="btn-secondary">閉じる</button>
+        </div>
+        <div id="cal-raw-debug" class="cal-debug">コントローラー検出中...</div>
+
+        <div class="cal-top-row">
+          <label>プリセット:
+            <select id="cal-preset">
+              <option value="standard">標準パッド / Retroid Pocket 4 Pro</option>
+              <option value="gt_force_combined">Logicool GT Force（統合Y軸）</option>
+              <option value="gt_force_separate">Logicool GT Force（分離ペダル）</option>
+            </select>
+          </label>
+          <label>デバイス:
+            <select id="cal-device"><option value="auto">自動選択</option></select>
+          </label>
+        </div>
+
+        <div class="cal-axes-grid">
+          <div class="cal-box">
+            <h3>ステアリング</h3>
+            <div class="cal-meter-steer"><div id="cal-bar-steer" class="cal-steer-dot"></div></div>
+            <label>軸番号 <input id="cal-steer-axis" type="number" min="0" max="9" /></label>
+            <label>モード <select id="cal-steer-mode"><option value="full">Full (-1..1)</option><option value="half">Half (0..1)</option></select></label>
+            <label><input id="cal-steer-invert" type="checkbox" /> 反転</label>
+            <label>不感帯 <input id="cal-steer-deadzone" type="range" min="0" max="0.35" step="0.01" /> <span id="cal-steer-deadzone-val"></span></label>
+            <label>ガンマ <input id="cal-steer-gamma" type="range" min="0.6" max="2.5" step="0.1" /> <span id="cal-steer-gamma-val"></span></label>
+            <label>感度 <input id="cal-steer-sensitivity" type="range" min="0.5" max="1.8" step="0.05" /> <span id="cal-steer-sensitivity-val"></span></label>
+          </div>
+
+          <div class="cal-box">
+            <h3>アクセル</h3>
+            <div class="cal-meter"><div id="cal-bar-throttle" class="cal-fill-green"></div></div>
+            <label>入力 <select id="cal-throttle-inputType"><option value="button">ボタン/トリガー</option><option value="axis">軸 (Axis)</option></select></label>
+            <label>軸番号 <input id="cal-throttle-axis" type="number" min="0" max="9" /></label>
+            <label>ボタン番号 <input id="cal-throttle-button" type="number" min="0" max="20" /></label>
+            <label>モード <select id="cal-throttle-mode"><option value="full">Full</option><option value="half">Half</option></select></label>
+            <label><input id="cal-throttle-invert" type="checkbox" /> 反転</label>
+            <label>不感帯 <input id="cal-throttle-deadzone" type="range" min="0" max="0.35" step="0.01" /> <span id="cal-throttle-deadzone-val"></span></label>
+            <label>感度 <input id="cal-throttle-sensitivity" type="range" min="0.5" max="1.8" step="0.05" /> <span id="cal-throttle-sensitivity-val"></span></label>
+          </div>
+
+          <div class="cal-box">
+            <h3>ブレーキ</h3>
+            <div class="cal-meter"><div id="cal-bar-brake" class="cal-fill-red"></div></div>
+            <label>入力 <select id="cal-brake-inputType"><option value="button">ボタン/トリガー</option><option value="axis">軸 (Axis)</option></select></label>
+            <label>軸番号 <input id="cal-brake-axis" type="number" min="0" max="9" /></label>
+            <label>ボタン番号 <input id="cal-brake-button" type="number" min="0" max="20" /></label>
+            <label>モード <select id="cal-brake-mode"><option value="full">Full</option><option value="half">Half</option></select></label>
+            <label><input id="cal-brake-invert" type="checkbox" /> 反転</label>
+            <label>不感帯 <input id="cal-brake-deadzone" type="range" min="0" max="0.35" step="0.01" /> <span id="cal-brake-deadzone-val"></span></label>
+            <label>感度 <input id="cal-brake-sensitivity" type="range" min="0.5" max="1.8" step="0.05" /> <span id="cal-brake-sensitivity-val"></span></label>
+          </div>
+        </div>
+
+        <div class="cal-bindings">
+          <h3>ボタン割り当て（クリック後にパッドのボタンを押して設定）</h3>
+          <div id="cal-learn-status" class="cal-learn-status"></div>
+          <div id="cal-button-grid" class="cal-button-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 終点リザルトモーダル -->
+    <div id="result-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="result-modal-title">運行完了リザルト</h2>
+          <button type="button" id="btn-result-menu" class="btn-primary">スタート画面へ戻る</button>
+        </div>
+        <div id="result-body"></div>
+      </div>
+    </div>
+
+  </body>
+</html>

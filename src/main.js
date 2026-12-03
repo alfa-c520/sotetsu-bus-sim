@@ -1,0 +1,697 @@
+import * as THREE from 'three';
+import './style.css';
+import { BUS_SPECS } from './vehicles/BusSpecs.js';
+import { RouteLoader } from './world/RouteLoader.js';
+import {
+  ROUTE_CATALOG,
+  getRouteById,
+  getDestinationOptionsForRoute,
+} from './world/RouteCatalog.js';
+import { WorldBuilder } from './world/WorldBuilder.js';
+import { BusStopObjects } from './world/BusStopObjects.js';
+import { buildBusModel } from './vehicles/BusModelBuilder.js';
+import {
+  BusPhysics,
+  FIXED_DT,
+  MAX_FRAME_DT,
+  FixedTimestepRunner,
+} from './vehicles/BusPhysics.js';
+import { CameraController, CAMERA_LABELS } from './camera/CameraController.js';
+import { BusAudioEngine } from './audio/BusAudioEngine.js';
+import { InputManager } from './input/InputManager.js';
+import { BusStopManager } from './gameplay/BusStopManager.js';
+import { TrafficSignalManager } from './gameplay/TrafficSignalManager.js';
+import { HUDController } from './ui/HUDController.js';
+import { CalibrationModal } from './ui/CalibrationModal.js';
+import { registerServiceWorker } from './pwa/registerSW.js';
+import { createIchizawaVerificationRoutes } from './verification/IchizawaCorridor.js';
+import { PassingVerificationManager } from './verification/PassingVerificationManager.js';
+
+class SotetsuBusSimApp {
+  constructor() {
+    this.routeCache = new Map();
+    this.selectedRouteId = 'hama7';
+    this.outboundRouteData = null;
+    this.inboundRouteData = null;
+    this.selectedDirection = 'outbound';
+    this.selectedPassingDirection = 'outbound';
+    this.selectedBusId = 'erga';
+    this.selectedQuality = 'auto';
+    this.mirrorHalfRate = /Android|Retroid|Mobile/i.test(navigator.userAgent);
+
+    this.input = new InputManager();
+    this.audio = new BusAudioEngine();
+    this.hud = new HUDController();
+    this.calibrationModal = new CalibrationModal(this.input);
+
+    this.session = null;
+    this.rafId = null;
+
+    this._initStartMenu();
+    this._bindGlobalControls();
+    this._loadRouteData();
+    this._initPWA();
+  }
+
+  _initPWA() {
+    const badge = document.getElementById('sw-status-badge');
+    registerServiceWorker((info) => {
+      if (!badge) return;
+      badge.textContent = info.text;
+      badge.dataset.state = info.state;
+    });
+  }
+
+  async _loadRouteData(routeId = this.selectedRouteId) {
+    const infoEl = document.getElementById('route-load-status');
+    const startBtn = document.getElementById('btn-start-sim');
+    const entry = getRouteById(routeId);
+
+    this._syncRouteLabels(entry);
+    if (startBtn) startBtn.disabled = true;
+
+    try {
+      let cached = this.routeCache.get(entry.id);
+      if (!cached) {
+        if (infoEl) infoEl.textContent = `${entry.routeNo}系統 路線データ読込中...`;
+        const [outRes, inRes] = await Promise.all([
+          fetch(entry.outbound.file),
+          fetch(entry.inbound.file),
+        ]);
+        if (!outRes.ok) throw new Error(`Outbound HTTP ${outRes.status}`);
+        if (!inRes.ok) throw new Error(`Inbound HTTP ${inRes.status}`);
+        const [outboundData, inboundData] = await Promise.all([outRes.json(), inRes.json()]);
+        cached = { outboundData, inboundData };
+        this.routeCache.set(entry.id, cached);
+      }
+
+      if (this.selectedRouteId !== entry.id) return;
+      this.outboundRouteData = cached.outboundData;
+      this.inboundRouteData = cached.inboundData;
+      const m = this.outboundRouteData.meta;
+      const mIn = this.inboundRouteData.meta;
+      if (infoEl) {
+        infoEl.textContent = `${entry.routeNo}データ読込完了: 往路${(m.totalLength / 1000).toFixed(2)}km (${this.outboundRouteData.stops.length}停) / 復路${(mIn.totalLength / 1000).toFixed(2)}km (${this.inboundRouteData.stops.length}停) / 建物${m.buildingCount}棟`;
+      }
+      if (startBtn) startBtn.disabled = false;
+    } catch (err) {
+      if (infoEl) infoEl.textContent = `路線データ読込エラー: ${err.message}`;
+    }
+  }
+
+  _syncRouteLabels(entry) {
+    const outTitle = document.getElementById('dir-out-title');
+    const outSub = document.getElementById('dir-out-sub');
+    const inTitle = document.getElementById('dir-in-title');
+    const inSub = document.getElementById('dir-in-sub');
+    if (outTitle) outTitle.textContent = entry.outbound.dirTitle;
+    if (outSub) outSub.textContent = entry.outbound.dirSub;
+    if (inTitle) inTitle.textContent = entry.inbound.dirTitle;
+    if (inSub) inSub.textContent = entry.inbound.dirSub;
+  }
+
+  _initStartMenu() {
+    // 系統選択
+    const routeSel = document.getElementById('route-select');
+    if (routeSel) {
+      routeSel.value = this.selectedRouteId;
+      routeSel.addEventListener('change', (e) => {
+        this.selectedRouteId = e.target.value;
+        this._loadRouteData(this.selectedRouteId);
+      });
+    }
+
+    // 方向選択
+    document.querySelectorAll('[data-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedDirection = btn.dataset.dir;
+        document.querySelectorAll('[data-dir]').forEach((b) => b.classList.toggle('selected', b === btn));
+      });
+    });
+
+    // 車種選択
+    document.querySelectorAll('[data-bus]').forEach((card) => {
+      card.addEventListener('click', () => {
+        this.selectedBusId = card.dataset.bus;
+        document.querySelectorAll('[data-bus]').forEach((c) => c.classList.toggle('selected', c === card));
+      });
+    });
+
+    // 画質選択
+    const qSel = document.getElementById('quality-select');
+    if (qSel) {
+      qSel.addEventListener('change', (e) => {
+        this.selectedQuality = e.target.value;
+      });
+    }
+
+    // ミラー30fps間引きオプション
+    const mirrorHalfChk = document.getElementById('mirror-half-rate');
+    if (mirrorHalfChk) {
+      mirrorHalfChk.checked = this.mirrorHalfRate;
+      mirrorHalfChk.addEventListener('change', (e) => {
+        this.mirrorHalfRate = Boolean(e.target.checked);
+      });
+    }
+
+    document.getElementById('btn-start-sim')?.addEventListener('click', () => this.startSimulation());
+    document.querySelectorAll('[data-pass-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedPassingDirection = btn.dataset.passDir;
+        document.querySelectorAll('[data-pass-dir]').forEach((b) => b.classList.toggle('selected', b === btn));
+      });
+    });
+    document.getElementById('btn-start-passing-mode')?.addEventListener('click', () =>
+      this.startSimulation({ mode: 'passing', direction: this.selectedPassingDirection })
+    );
+    document.getElementById('btn-menu-cal')?.addEventListener('click', () => this.calibrationModal.open());
+    document.getElementById('btn-result-menu')?.addEventListener('click', () => {
+      document.getElementById('result-modal')?.classList.add('hidden');
+      this.stopSimulation();
+    });
+  }
+
+  _bindGlobalControls() {
+    const toggleFullscreen = async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // ignore fullscreen rejection
+      }
+    };
+    document.getElementById('btn-menu-fullscreen')?.addEventListener('click', toggleFullscreen);
+    document.getElementById('btn-hud-fullscreen')?.addEventListener('click', toggleFullscreen);
+
+    this.input.onFirstUserGesture = () => {
+      this.audio.resume();
+    };
+  }
+
+  _resolveQuality() {
+    if (this.selectedQuality !== 'auto') return this.selectedQuality;
+    const isAndroidOrHandheld = /Android|Retroid|Mobile/i.test(navigator.userAgent);
+    return isAndroidOrHandheld ? 'low' : 'standard';
+  }
+
+  startSimulation(options = {}) {
+    const isPassingMode = options.mode === 'passing';
+    const simDir = isPassingMode ? options.direction || this.selectedPassingDirection || 'outbound' : this.selectedDirection;
+    let routeEntry;
+    let routeData;
+    let oppRouteData = null;
+    let allPolylines = [];
+
+    if (isPassingMode) {
+      const ichizawa = createIchizawaVerificationRoutes();
+      routeEntry = ichizawa.entry;
+      routeData = ichizawa[simDir];
+      oppRouteData = ichizawa[simDir === 'outbound' ? 'inbound' : 'outbound'];
+      allPolylines = [ichizawa.outbound.waypoints, ichizawa.inbound.waypoints];
+    } else {
+      routeData = simDir === 'inbound' ? this.inboundRouteData : this.outboundRouteData;
+      if (!routeData) return;
+      routeEntry = getRouteById(this.selectedRouteId);
+      allPolylines = [
+        this.outboundRouteData?.waypoints || [],
+        this.inboundRouteData?.waypoints || [],
+      ].filter((arr) => arr.length >= 2);
+    }
+
+    this.stopSimulation();
+
+    const quality = this._resolveQuality();
+    const spec = BUS_SPECS[this.selectedBusId] || BUS_SPECS.erga;
+    const routeLoader = new RouteLoader(routeData, simDir);
+    const oppRouteLoader = oppRouteData ? new RouteLoader(oppRouteData, simDir === 'outbound' ? 'inbound' : 'outbound') : null;
+
+    document.getElementById('start-screen')?.classList.add('hidden');
+    document.getElementById('hud-root')?.classList.remove('hidden');
+    document.getElementById('passing-measure-hud')?.classList.toggle('hidden', !isPassingMode);
+    document.getElementById('passing-panel')?.classList.toggle('hidden', !isPassingMode);
+
+    const canvas = document.getElementById('sim-canvas');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: quality !== 'low',
+      powerPreference: 'high-performance',
+    });
+    const maxDpr = quality === 'low' ? 1.0 : quality === 'standard' ? 1.35 : 2.0;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = quality !== 'low';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    const world = new WorldBuilder(scene, routeLoader, quality, allPolylines);
+    world.build();
+
+    const stopObjects = new BusStopObjects(scene, routeLoader, world.roadMask, world.filteredSideRoads);
+    const busModel = buildBusModel(spec);
+    scene.add(busModel.root);
+
+    const physics = new BusPhysics(spec, routeLoader);
+    world.update(0, physics);
+    const mirrorFrameSkip = this.mirrorHalfRate || quality === 'low' ? 2 : 1;
+    const cameraCtrl = new CameraController(renderer, scene, busModel, spec, quality, {
+      mirrorFrameSkip,
+    });
+
+    const passingManager =
+      isPassingMode && oppRouteLoader
+        ? new PassingVerificationManager(scene, spec, routeLoader, oppRouteLoader, routeEntry)
+        : null;
+
+    this.audio.init(spec);
+    this.audio.resume();
+    physics.onAirBrakeRelease = () => this.audio.playAirBrakeRelease();
+    physics.onShiftShock = () => this.audio.playShiftShock();
+
+    const destOptions = getDestinationOptionsForRoute(routeEntry);
+
+    const stopManager = new BusStopManager(routeLoader, this.audio, stopObjects);
+    stopManager.onEvaluation = (rec) => this.hud.showEvaluation(rec);
+    stopManager.onStopPassed = ({ stop, penalty }) => {
+      this.hud.showSignalBanner(
+        'red',
+        `🚨 バス停通過！（${stop.name}バス停を通過しました -${penalty}pt）`,
+        3000
+      );
+    };
+    stopManager.onRouteComplete = (summary) =>
+      this.hud.showRouteResult({
+        ...summary,
+        routeTitle: routeEntry.title,
+      });
+
+    this.hud.hideSignalBanner();
+    const signalManager = new TrafficSignalManager(world.trafficLights, this.audio);
+    signalManager.onRedViolation = ({ penalty }) => {
+      stopManager.recordRedLightViolation(penalty);
+      this.hud.showSignalBanner('red', '🚨 信号無視！運行評価大幅減点（-500pt）', 3000);
+    };
+    signalManager.onYellowCaution = () => {
+      stopManager.recordYellowLightCaution();
+      this.hud.showSignalBanner('yellow', '⚠ 黄色信号進入（注意）', 2500);
+    };
+
+    // 初期方向幕を路線系統・方向に合わせて設定
+    let destIndex = simDir === 'outbound' ? 0 : 1;
+    busModel.destSign.update(destOptions[destIndex]);
+    stopManager.setNonServiceMode(Boolean(destOptions[destIndex]?.isNonService));
+
+    const winkerState = {
+      left: false,
+      right: false,
+      hazard: false,
+      headlights: true,
+      braking: false,
+    };
+
+    const updateFareBoard = (status) => {
+      const target = stopManager.getCurrentTargetStop();
+      const bs = stopManager.boardingState;
+      const isOrigin = bs === 'origin_ready' || bs === 'origin_boarding' || bs === 'origin_completed';
+      const isDocked = bs === 'stopped_ready' || bs === 'boarding' || bs === 'completed_stop';
+      const stops = routeLoader.stops || [];
+      let currentName = stops[0]?.name || '横浜駅西口';
+      let nextName = target?.name || '終点';
+
+      if (isOrigin) {
+        currentName = stops[0]?.name || currentName;
+        nextName = target?.name || '次停留所';
+      } else if (isDocked && target) {
+        currentName = target.name;
+        nextName = target.isTerminal ? '終点' : (stops[target.index + 1]?.name || '終点');
+      } else if (target) {
+        currentName = stops[Math.max(0, target.index - 1)]?.name || currentName;
+        nextName = target.name;
+      }
+
+      busModel.fareDisplay.update({
+        stopName: currentName,
+        nextStopName: nextName,
+        stopRequest: Boolean(status?.stopRequestActive),
+      });
+    };
+    stopManager.onStateChange = () => updateFareBoard({ stopRequestActive: stopManager.stopRequestActive });
+    updateFareBoard({ stopRequestActive: false });
+
+    const stepper = new FixedTimestepRunner(FIXED_DT, MAX_FRAME_DT);
+    let lastStopStatus = stopManager.update(0, physics, winkerState);
+
+    const actionHandlers = {
+      winkerLeft: () => {
+        winkerState.left = !winkerState.left;
+        if (winkerState.left) winkerState.right = false;
+      },
+      winkerRight: () => {
+        winkerState.right = !winkerState.right;
+        if (winkerState.right) winkerState.left = false;
+      },
+      hazard: () => {
+        winkerState.hazard = !winkerState.hazard;
+      },
+      frontDoor: () => {
+        if (physics.toggleFrontDoor()) {
+          this.audio.playDoorOperation(physics.frontDoorTarget);
+        }
+      },
+      midDoor: () => {
+        if (physics.toggleMidDoor()) {
+          this.audio.playDoorOperation(physics.midDoorTarget);
+        }
+      },
+      kneeling: () => {
+        if (physics.toggleKneeling()) {
+          this.audio.playKneelingSound(physics.kneelingTarget);
+        }
+      },
+      camera: () => {
+        cameraCtrl.toggleMode();
+        syncPassingPanelState();
+      },
+      topDownCamera: () => {
+        cameraCtrl.toggleTopDown();
+        syncPassingPanelState();
+      },
+      destination: () => {
+        destIndex = (destIndex + 1) % destOptions.length;
+        busModel.destSign.update(destOptions[destIndex]);
+        stopManager.setNonServiceMode(Boolean(destOptions[destIndex]?.isNonService));
+      },
+      parkingBrake: () => {
+        physics.parkingBrake = !physics.parkingBrake;
+      },
+      reverseGear: () => {
+        physics.toggleReverse();
+      },
+      headlights: () => {
+        winkerState.headlights = !winkerState.headlights;
+      },
+      mute: () => {
+        const muted = this.audio.toggleMute();
+        const btn = document.getElementById('btn-hud-mute');
+        if (btn) btn.textContent = muted ? '🔇' : '🔊';
+      },
+      resetRoad: () => {
+        stepper.reset();
+        physics.resetToNearestRoad();
+        signalManager.resetTracking();
+      },
+      openCalibration: () => {
+        this.calibrationModal.open();
+      },
+      closeModal: () => {
+        this.calibrationModal.close();
+      },
+      backToMenu: () => {
+        this.stopSimulation();
+      },
+    };
+
+    const elPassCurbCm = document.getElementById('pass-curb-cm');
+    const elPassTireStatus = document.getElementById('pass-tire-status');
+    const elPassOncomingCm = document.getElementById('pass-oncoming-cm');
+    const elPassOncomingKind = document.getElementById('pass-oncoming-kind');
+    const elPassRoadW = document.getElementById('pass-road-width');
+    const elPassAiStatus = document.getElementById('pass-ai-status');
+    const elPassTopdownBtn = document.getElementById('btn-pass-topdown');
+    const elPassFollowBtn = document.getElementById('btn-pass-follow');
+    const elPassOverlayBtn = document.getElementById('btn-pass-overlay');
+    const elPassStaticRow = document.getElementById('pass-static-row');
+    const elPassStaticSlider = document.getElementById('pass-static-slider');
+    const elPassStaticVal = document.getElementById('pass-static-val');
+
+    const syncPassingPanelState = () => {
+      elPassTopdownBtn?.classList.toggle('active', cameraCtrl.topDownActive);
+      elPassFollowBtn?.classList.toggle('active', cameraCtrl.orthoFollow);
+      if (elPassFollowBtn) {
+        elPassFollowBtn.textContent = cameraCtrl.orthoFollow ? '追従' : '固定';
+      }
+      if (passingManager) {
+        elPassOverlayBtn?.classList.toggle('active', passingManager.overlayVisible);
+        const curMode = passingManager.controller.mode;
+        document.querySelectorAll('[data-pass-mode]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.passMode === curMode);
+        });
+        elPassStaticRow?.classList.toggle('dimmed', curMode !== 'static');
+      }
+    };
+
+    const passingAbort = new AbortController();
+    if (isPassingMode && passingManager) {
+      const sig = { signal: passingAbort.signal };
+      document.getElementById('btn-pass-reset')?.addEventListener(
+        'click',
+        () => {
+          stepper.reset();
+          passingManager.reset(physics);
+          signalManager.resetTracking();
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassTopdownBtn?.addEventListener('click', () => actionHandlers.topDownCamera(), sig);
+      document.getElementById('btn-pass-zoom-in')?.addEventListener(
+        'click',
+        () => cameraCtrl.adjustOrthoZoom(0.8),
+        sig
+      );
+      document.getElementById('btn-pass-zoom-out')?.addEventListener(
+        'click',
+        () => cameraCtrl.adjustOrthoZoom(1.25),
+        sig
+      );
+      elPassFollowBtn?.addEventListener(
+        'click',
+        () => {
+          cameraCtrl.toggleOrthoFollow();
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassOverlayBtn?.addEventListener(
+        'click',
+        () => {
+          passingManager.setOverlayVisible(!passingManager.overlayVisible);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      document.querySelectorAll('[data-pass-mode]').forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            passingManager.setMode(btn.dataset.passMode);
+            syncPassingPanelState();
+          },
+          sig
+        );
+      });
+      elPassStaticSlider?.addEventListener(
+        'input',
+        (e) => {
+          const pct = Number(e.target.value);
+          if (elPassStaticVal) elPassStaticVal.textContent = `${pct}%`;
+          if (passingManager.controller.mode !== 'static') {
+            passingManager.setMode('static');
+          }
+          passingManager.setStaticProgress(pct);
+          syncPassingPanelState();
+        },
+        sig
+      );
+    }
+
+    document.getElementById('btn-sw-topdown')?.addEventListener(
+      'click',
+      () => actionHandlers.topDownCamera(),
+      { signal: passingAbort.signal }
+    );
+
+    let isPanningOrtho = false;
+    let lastPanX = 0;
+    let lastPanY = 0;
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!cameraCtrl.topDownActive) return;
+        e.preventDefault();
+        cameraCtrl.adjustOrthoZoom(e.deltaY > 0 ? 1.12 : 0.89);
+      },
+      { passive: false, signal: passingAbort.signal }
+    );
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!cameraCtrl.topDownActive) return;
+        isPanningOrtho = true;
+        lastPanX = e.clientX;
+        lastPanY = e.clientY;
+      },
+      { signal: passingAbort.signal }
+    );
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!isPanningOrtho || !cameraCtrl.topDownActive) return;
+        const dx = e.clientX - lastPanX;
+        const dy = e.clientY - lastPanY;
+        lastPanX = e.clientX;
+        lastPanY = e.clientY;
+        cameraCtrl.panOrtho(dx, dy, window.innerHeight);
+        syncPassingPanelState();
+      },
+      { signal: passingAbort.signal }
+    );
+    window.addEventListener(
+      'pointerup',
+      () => {
+        isPanningOrtho = false;
+      },
+      { signal: passingAbort.signal }
+    );
+
+    syncPassingPanelState();
+
+    this.input.actions = actionHandlers;
+    this.hud.bindSwitchHandlers(actionHandlers);
+
+    const onResize = () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      cameraCtrl.onResize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', onResize);
+
+    let prevTime = performance.now();
+    let elapsed = 0;
+
+    const tick = (now) => {
+      if (!this.session) return;
+      const rawFrameDt = (now - prevTime) / 1000;
+      prevTime = now;
+      const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, rawFrameDt));
+
+      const input = this.input.poll();
+      winkerState.braking = input.brake > 0.08 || Math.abs(physics.speedKmh) < 0.3;
+
+      // 物理・サスペンション・ゲーム進行は 60Hz 固定タイムステップで更新し、高Hz環境での微振動を解消
+      const { alpha } = stepper.advance(frameDt, (fixedDt) => {
+        elapsed += fixedDt;
+        physics.step(fixedDt, input);
+        if (passingManager) {
+          passingManager.update(fixedDt, physics);
+        }
+        signalManager.update(physics, elapsed);
+        lastStopStatus = stopManager.update(fixedDt, physics, winkerState);
+        stopObjects.update(fixedDt);
+      });
+
+      const renderPose = physics.getInterpolatedState(alpha);
+      world.update(elapsed, renderPose);
+
+      const blinkOn = Math.floor(elapsed / 0.375) % 2 === 0;
+      busModel.updateVisuals(renderPose, winkerState, blinkOn);
+      if (passingManager) {
+        passingManager.updateVisuals(renderPose, blinkOn);
+        const m = passingManager.lastMeasurement;
+        if (m) {
+          if (elPassCurbCm) {
+            elPassCurbCm.textContent = `${m.leftCurb.distanceCm} cm`;
+            elPassCurbCm.className = `pm-value ${m.leftCurb.isMounted ? 'danger' : m.leftCurb.isContact ? 'warn' : ''}`;
+          }
+          if (elPassTireStatus) {
+            elPassTireStatus.textContent = physics.tireCurbStatus?.anyMounted
+              ? '⚠ 縁石乗り上げ！'
+              : physics.tireCurbStatus?.anyContact
+                ? '縁石接触注意'
+                : 'タイヤ正常';
+            elPassTireStatus.className = `pm-sub ${physics.tireCurbStatus?.anyMounted ? 'danger' : ''}`;
+          }
+          if (elPassOncomingCm) {
+            elPassOncomingCm.textContent = `${m.oncoming.distanceCm} cm`;
+            elPassOncomingCm.className = `pm-value ${m.oncoming.isCollision ? 'danger' : m.oncoming.isDanger ? 'warn' : ''}`;
+          }
+          if (elPassOncomingKind) {
+            elPassOncomingKind.textContent = m.oncoming.isCollision
+              ? '⚠ 対向接触！'
+              : m.oncoming.closestKind === 'mirror'
+                ? '最短: ミラー先端'
+                : '最短: 車体側面';
+            elPassOncomingKind.className = `pm-sub ${m.oncoming.isCollision ? 'danger' : ''}`;
+          }
+          if (elPassRoadW) {
+            elPassRoadW.textContent = `${(physics.roadSample.roadHalfWidth * 2).toFixed(2)} m`;
+          }
+          if (elPassAiStatus) {
+            const ctrl = passingManager.controller;
+            elPassAiStatus.textContent =
+              ctrl.mode === 'limit'
+                ? `理論限界(左${Math.round(ctrl.leftCurbClearanceM * 100)}cm)`
+                : ctrl.mode === 'ai'
+                  ? ctrl.aiWaiting
+                    ? '通常AI: 左寄せ待機中'
+                    : '通常AI: 40cm走行'
+                  : `固定停止(${Math.round(ctrl.staticProgressPct)}%)`;
+          }
+        }
+      }
+      cameraCtrl.update(renderPose, frameDt > 0 ? frameDt : FIXED_DT);
+
+      if (frameDt > 0) {
+        this.audio.update(frameDt, {
+          rpm: physics.rpm,
+          throttle: physics.smoothedThrottle,
+          speedKmh: physics.speedKmh,
+          winkerLeft: winkerState.left,
+          winkerRight: winkerState.right,
+          hazard: winkerState.hazard,
+        });
+      }
+
+      this.hud.update(
+        physics,
+        lastStopStatus,
+        winkerState,
+        routeLoader,
+        destOptions[destIndex],
+        CAMERA_LABELS[cameraCtrl.getActiveModeKey()] || cameraCtrl.mode
+      );
+
+      renderer.render(scene, cameraCtrl.getActiveCamera());
+      this.rafId = requestAnimationFrame(tick);
+    };
+
+    this.session = { renderer, cameraCtrl, passingManager, passingAbort, onResize };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  stopSimulation() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.session) {
+      window.removeEventListener('resize', this.session.onResize);
+      this.session.passingAbort?.abort();
+      this.session.passingManager?.dispose();
+      this.session.cameraCtrl.dispose();
+      this.session.renderer.dispose();
+      this.session = null;
+    }
+    document.getElementById('passing-measure-hud')?.classList.add('hidden');
+    document.getElementById('passing-panel')?.classList.add('hidden');
+    this.hud.hideSignalBanner();
+    document.getElementById('hud-root')?.classList.add('hidden');
+    document.getElementById('start-screen')?.classList.remove('hidden');
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new SotetsuBusSimApp();
+});

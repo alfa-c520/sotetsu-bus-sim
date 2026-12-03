@@ -1,0 +1,21 @@
+{
+  "name": "sotetsu-bus-sim",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch-route": "node scripts/fetch-route.js",
+    "repaint-bus": "node scripts/repaint-bus-glb.mjs",
+    "generate-icons": "node scripts/generate-pwa-icons.mjs",
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build && node scripts/generate-sw.mjs",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6",
+    "vite": "^6.2.0"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "相鉄バス 浜7系統 3Dシミュレーター",
+  "short_name": "相鉄バス浜7",
+  "description": "横浜駅西口⇔横浜車庫を走る相鉄バス浜7系統の3D路線バスシミュレーター（エルガ・エアロスター対応／完全オフライン動作）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#132238",
+  "theme_color": "#132238",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
