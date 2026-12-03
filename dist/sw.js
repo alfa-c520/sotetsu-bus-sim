@@ -1,10 +1,11 @@
-const RAW_CACHE_NAME = "sotetsu-bus-sim-20261204-000557-ef4d4f9e";
+const RAW_CACHE_NAME = "sotetsu-bus-sim-20261204-002114-dcda8ed8";
 const CACHE_NAME = RAW_CACHE_NAME.startsWith('__') ? 'sotetsu-bus-sim-dev' : RAW_CACHE_NAME;
 
 const PRECACHE_URLS = [
   "./",
-  "./assets/index-Davv66es.css",
-  "./assets/index-MesyLINU.js",
+  "./assets/index-cxSc2UXM.js",
+  "./assets/index-DXTfyiM0.css",
+  "./data/ichizawa_obstacles.json",
   "./data/route_inbound.json",
   "./data/route-hama7.json",
   "./icon-512.png",

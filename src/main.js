@@ -46,12 +46,27 @@ class SotetsuBusSimApp {
 
     this.session = null;
     this.rafId = null;
+    this.ichizawaObstaclesData = null;
 
     this._initStartMenu();
     this._bindGlobalControls();
     this._loadRouteData();
+    this._preloadIchizawaObstacles();
     this._initVersionBadge();
     this._initPWA();
+  }
+
+  async _preloadIchizawaObstacles() {
+    try {
+      const res = await fetch('./data/ichizawa_obstacles.json');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.obstacles)) {
+        this.ichizawaObstaclesData = data.obstacles;
+      }
+    } catch {
+      // オフラインや未生成時は DEFAULT_ICHIZAWA_OBSTACLES へフォールバック
+    }
   }
 
   _initVersionBadge() {
@@ -278,7 +293,10 @@ class SotetsuBusSimApp {
 
     const passingManager =
       isPassingMode && oppRouteLoader
-        ? new PassingVerificationManager(scene, spec, routeLoader, oppRouteLoader, routeEntry)
+        ? new PassingVerificationManager(scene, spec, routeLoader, oppRouteLoader, routeEntry, {
+            obstaclesData: this.ichizawaObstaclesData,
+            baseOutboundRoute: simDir === 'outbound' ? routeLoader : oppRouteLoader,
+          })
         : null;
 
     this.audio.init(spec);
@@ -364,6 +382,8 @@ class SotetsuBusSimApp {
     const elPassTireStatus = document.getElementById('pass-tire-status');
     const elPassOncomingCm = document.getElementById('pass-oncoming-cm');
     const elPassOncomingKind = document.getElementById('pass-oncoming-kind');
+    const elPassObstacleCm = document.getElementById('pass-obstacle-cm');
+    const elPassObstacleStatus = document.getElementById('pass-obstacle-status');
     const elPassRoadW = document.getElementById('pass-road-width');
     const elPassAiStatus = document.getElementById('pass-ai-status');
     const elPassTopdownBtn = document.getElementById('btn-pass-topdown');
@@ -378,6 +398,13 @@ class SotetsuBusSimApp {
     const elPassMirrorLeftVal = document.getElementById('pass-mirror-left-val');
     const elPassMirrorRightSlider = document.getElementById('pass-mirror-right-slider');
     const elPassMirrorRightVal = document.getElementById('pass-mirror-right-val');
+    const elPassObstaclesBtn = document.getElementById('btn-pass-obstacles');
+    const elPassPoleEditor = document.getElementById('pass-pole-editor');
+    const elPassPoleSelect = document.getElementById('pass-pole-select');
+    const elPassPoleOffsetSlider = document.getElementById('pass-pole-offset-slider');
+    const elPassPoleOffsetVal = document.getElementById('pass-pole-offset-val');
+    const elPassPoleSSlider = document.getElementById('pass-pole-s-slider');
+    const elPassPoleSVal = document.getElementById('pass-pole-s-val');
 
     const togglePassingPause = () => {
       if (!isPassingMode) return;
@@ -502,6 +529,32 @@ class SotetsuBusSimApp {
         if (elPassMirrorRightVal) {
           elPassMirrorRightVal.textContent = `+${passingManager.mirrorConfig.rightProtrusion.toFixed(2)}m`;
         }
+        if (elPassObstaclesBtn) {
+          elPassObstaclesBtn.classList.toggle('active', passingManager.obstaclesEnabled);
+          elPassObstaclesBtn.textContent = passingManager.obstaclesEnabled
+            ? '🚧 電柱・標識: ON'
+            : '🚧 電柱・標識: OFF';
+        }
+        elPassPoleEditor?.classList.toggle('dimmed', !passingManager.obstaclesEnabled);
+        if (elPassPoleSelect) {
+          const poles = passingManager.getPoles();
+          if (elPassPoleSelect.options.length !== poles.length) {
+            elPassPoleSelect.innerHTML = poles
+              .map((p) => `<option value="${p.id}">${p.label}</option>`)
+              .join('');
+          }
+          const selId = passingManager.obstacleManager?.selectedPoleId || poles[0]?.id;
+          if (selId) elPassPoleSelect.value = selId;
+          const activePole = poles.find((p) => p.id === selId);
+          if (activePole) {
+            const co = Number(activePole.curbOffsetM || 0);
+            const so = Number(activePole.sOffsetM || 0);
+            if (elPassPoleOffsetSlider) elPassPoleOffsetSlider.value = co.toFixed(2);
+            if (elPassPoleOffsetVal) elPassPoleOffsetVal.textContent = `${co >= 0 ? '+' : ''}${co.toFixed(2)}m`;
+            if (elPassPoleSSlider) elPassPoleSSlider.value = so.toFixed(1);
+            if (elPassPoleSVal) elPassPoleSVal.textContent = `${so >= 0 ? '+' : ''}${so.toFixed(1)}m`;
+          }
+        }
       }
     };
 
@@ -599,6 +652,68 @@ class SotetsuBusSimApp {
           passingManager.setMirrorProtrusion('right', Number(e.target.value));
           passingManager.refreshMeasurement(physics);
           syncPassingPanelState();
+        },
+        sig
+      );
+      elPassObstaclesBtn?.addEventListener(
+        'click',
+        () => {
+          passingManager.setObstaclesEnabled(!passingManager.obstaclesEnabled);
+          passingManager.refreshMeasurement(physics);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassPoleSelect?.addEventListener(
+        'change',
+        (e) => {
+          passingManager.setSelectedPoleId(e.target.value);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassPoleOffsetSlider?.addEventListener(
+        'input',
+        (e) => {
+          const poleId = elPassPoleSelect?.value;
+          if (!poleId) return;
+          passingManager.updatePoleConfig(poleId, { curbOffsetM: Number(e.target.value) });
+          passingManager.refreshMeasurement(physics);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassPoleSSlider?.addEventListener(
+        'input',
+        (e) => {
+          const poleId = elPassPoleSelect?.value;
+          if (!poleId) return;
+          passingManager.updatePoleConfig(poleId, { sOffsetM: Number(e.target.value) });
+          passingManager.refreshMeasurement(physics);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      document.getElementById('btn-pass-pole-reset')?.addEventListener(
+        'click',
+        () => {
+          passingManager.resetObstacleConfigs();
+          passingManager.refreshMeasurement(physics);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      document.getElementById('btn-pass-pole-export')?.addEventListener(
+        'click',
+        async () => {
+          const jsonText = passingManager.exportObstacleConfigJson();
+          try {
+            await navigator.clipboard?.writeText(jsonText);
+            this.hud.showSignalBanner('info', '📋 電柱・障害物設定JSONをクリップボードにコピーしました', 2200);
+          } catch {
+            console.log(jsonText);
+            this.hud.showSignalBanner('info', '電柱・障害物設定JSONをコンソールへ出力しました', 2200);
+          }
         },
         sig
       );
@@ -730,6 +845,30 @@ class SotetsuBusSimApp {
                 ? '最短: ミラー先端'
                 : '最短: 車体側面';
             elPassOncomingKind.className = `pm-sub ${m.oncoming.isCollision ? 'danger' : ''}`;
+          }
+          if (elPassObstacleCm) {
+            if (!m.obstacle?.enabled) {
+              elPassObstacleCm.textContent = 'OFF';
+              elPassObstacleCm.className = 'pm-value';
+            } else {
+              elPassObstacleCm.textContent = m.obstacle.distanceCm >= 999 ? '10m+' : `${m.obstacle.distanceCm} cm`;
+              elPassObstacleCm.className = `pm-value ${m.obstacle.isCollision ? 'danger' : m.obstacle.isWarn ? 'warn' : ''}`;
+            }
+          }
+          if (elPassObstacleStatus) {
+            if (!m.obstacle?.enabled) {
+              elPassObstacleStatus.textContent = '障害物判定OFF';
+              elPassObstacleStatus.className = 'pm-sub';
+            } else if (m.obstacle.isCollision) {
+              elPassObstacleStatus.textContent = `🚨 ${m.obstacle.contactLabel}！`;
+              elPassObstacleStatus.className = 'pm-sub danger';
+            } else if (m.obstacle.isWarn) {
+              elPassObstacleStatus.textContent = `⚠ 接近: ${m.obstacle.obstacleLabel}`;
+              elPassObstacleStatus.className = 'pm-sub warn';
+            } else {
+              elPassObstacleStatus.textContent = m.obstacle.obstacleLabel || '電柱/標識/ミラー';
+              elPassObstacleStatus.className = 'pm-sub';
+            }
           }
           if (elPassRoadW) {
             elPassRoadW.textContent = `${(physics.roadSample.roadHalfWidth * 2).toFixed(2)} m`;

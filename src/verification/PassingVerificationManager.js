@@ -4,6 +4,10 @@ import { buildBusModel } from '../vehicles/BusModelBuilder.js';
 import { BUS_SPECS, computeAckermannWheelAngles } from '../vehicles/BusSpecs.js';
 import { computeMaxSteerAngleRad } from '../vehicles/BusPhysics.js';
 import { BtoSSweepOverlay } from './BtoSSweepOverlay.js';
+import {
+  IchizawaObstacleManager,
+  computeVehicleObstacleClearance,
+} from './IchizawaObstacles.js';
 
 export const DEFAULT_MIRROR_CONFIG = {
   leftProtrusion: 0.23,
@@ -662,12 +666,15 @@ function createBusWireGuide(colorHex) {
  * 3Dワイヤーフレーム・レーザーメジャー・対向バスモデルを統合管理する
  */
 export class PassingVerificationManager {
-  constructor(scene, egoSpec, egoRouteLoader, opposingRouteLoader, routeEntry) {
+  constructor(scene, egoSpec, egoRouteLoader, opposingRouteLoader, routeEntry, options = {}) {
     this.scene = scene;
     this.egoSpec = egoSpec;
     this.egoRoute = egoRouteLoader;
     this.opposingRoute = opposingRouteLoader;
     this.oncomingSpec = BUS_SPECS.aerostar;
+    const baseOutboundRoute =
+      options.baseOutboundRoute ||
+      (egoRouteLoader.direction === 'outbound' ? egoRouteLoader : opposingRouteLoader);
 
     this.controller = new OncomingBusController(opposingRouteLoader, egoRouteLoader, this.oncomingSpec);
     this.oncomingModel = buildBusModel(this.oncomingSpec);
@@ -692,20 +699,26 @@ export class PassingVerificationManager {
     this.oncGuide = createBusWireGuide('#fb923c');
     this.overlayGroup.add(this.egoGuide.group, this.oncGuide.group);
 
-    // 最短距離計測用 レーザーメジャー（①左縁石 / ②対向バス）
+    // 最短距離計測用 レーザーメジャー（①左縁石 / ②対向バス / ③最寄り電柱・標識）
     this.curbLaserMesh = createLaserStripMesh('#ef4444');
     this.curbPinA = createPinRingMesh('#ef4444');
     this.curbPinB = createPinRingMesh('#ef4444');
     this.oncomingLaserMesh = createLaserStripMesh('#ff2a55');
     this.oncomingPinA = createPinRingMesh('#ff2a55');
     this.oncomingPinB = createPinRingMesh('#ff2a55');
+    this.obstacleLaserMesh = createLaserStripMesh('#fb923c');
+    this.obstaclePinA = createPinRingMesh('#fb923c');
+    this.obstaclePinB = createPinRingMesh('#fb923c');
     this.overlayGroup.add(
       this.curbLaserMesh,
       this.curbPinA,
       this.curbPinB,
       this.oncomingLaserMesh,
       this.oncomingPinA,
-      this.oncomingPinB
+      this.oncomingPinB,
+      this.obstacleLaserMesh,
+      this.obstaclePinA,
+      this.obstaclePinB
     );
 
     // 15cm 理論限界基準ライン（自車側・対向側）
@@ -716,11 +729,42 @@ export class PassingVerificationManager {
       rightProtrusion: egoSpec?.mirrors?.rightProtrusion ?? DEFAULT_MIRROR_CONFIG.rightProtrusion,
     };
 
+    // 電柱・道路標識・カーブミラー管理
+    this.obstaclesEnabled = options.obstaclesEnabled ?? true;
+    this.obstacleManager = new IchizawaObstacleManager(this.scene, baseOutboundRoute, options.obstaclesData);
+    this.obstacleManager.setEnabled(this.obstaclesEnabled);
+
     // BtoS式 掃過リボン（内輪差・前外角・尻振り）＆走行軌跡オーバーレイ
     this.sweepOverlay = new BtoSSweepOverlay(this.egoSpec);
     this.scene.add(this.sweepOverlay.group);
 
     this.lastMeasurement = null;
+  }
+
+  setObstaclesEnabled(enabled) {
+    this.obstaclesEnabled = Boolean(enabled);
+    this.obstacleManager.setEnabled(this.obstaclesEnabled);
+    return this.obstaclesEnabled;
+  }
+
+  getPoles() {
+    return this.obstacleManager.getPoles();
+  }
+
+  setSelectedPoleId(poleId) {
+    this.obstacleManager.setSelectedPoleId(poleId);
+  }
+
+  updatePoleConfig(poleId, patch) {
+    return this.obstacleManager.updatePoleConfig(poleId, patch);
+  }
+
+  resetObstacleConfigs() {
+    this.obstacleManager.resetConfigs();
+  }
+
+  exportObstacleConfigJson() {
+    return this.obstacleManager.exportConfigJson();
   }
 
   setMirrorProtrusion(side, meters) {
@@ -746,7 +790,7 @@ export class PassingVerificationManager {
 
   refreshMeasurement(egoPhysics) {
     if (!egoPhysics) return this.lastMeasurement;
-    this.lastMeasurement = computePassingMeasurements(
+    const meas = computePassingMeasurements(
       egoPhysics,
       this.egoSpec,
       this.controller,
@@ -754,6 +798,40 @@ export class PassingVerificationManager {
       this.egoRoute,
       this.mirrorConfig
     );
+    if (this.obstaclesEnabled) {
+      meas.obstacle = computeVehicleObstacleClearance(
+        egoPhysics,
+        this.egoSpec,
+        this.obstacleManager.resolved,
+        this.mirrorConfig,
+        meas.egoFootprint
+      );
+      meas.oncomingObstacle = computeVehicleObstacleClearance(
+        this.controller,
+        this.oncomingSpec,
+        this.obstacleManager.resolved,
+        this.mirrorConfig,
+        meas.oncomingFootprint
+      );
+    } else {
+      meas.obstacle = {
+        enabled: false,
+        distanceM: Infinity,
+        distanceCm: null,
+        isWarn: false,
+        isCollision: false,
+        obstacleId: null,
+        obstacleType: null,
+        obstacleLabel: '',
+        obstaclePart: null,
+        vehiclePart: null,
+        contactLabel: '障害物判定OFF',
+        fromPt: { x: egoPhysics.x, z: egoPhysics.z },
+        toPt: { x: egoPhysics.x, z: egoPhysics.z },
+      };
+      meas.oncomingObstacle = { enabled: false, distanceM: Infinity, distanceCm: null, isWarn: false, isCollision: false };
+    }
+    this.lastMeasurement = meas;
     return this.lastMeasurement;
   }
 
@@ -801,7 +879,16 @@ export class PassingVerificationManager {
   update(dt, egoPhysics) {
     this.controller.update(dt, egoPhysics);
     this.sweepOverlay.recordTrail(egoPhysics);
-    return this.refreshMeasurement(egoPhysics);
+    const meas = this.refreshMeasurement(egoPhysics);
+    if (this.obstaclesEnabled && meas?.obstacle?.isCollision) {
+      if (meas.obstacle.vehiclePart === 'body' && meas.obstacle.obstaclePart === 'pole') {
+        egoPhysics.speed *= 0.65;
+      } else {
+        egoPhysics.speed *= 0.92;
+      }
+      egoPhysics.speedKmh = egoPhysics.speed * 3.6;
+    }
+    return meas;
   }
 
   updateVisuals(egoPose, blinkOn, isTopDown = false) {
@@ -815,19 +902,13 @@ export class PassingVerificationManager {
     };
     this.oncomingModel.updateVisuals(oncPose, winker, blinkOn);
 
+    this.obstacleManager.updateVisuals(isTopDown, this.overlayVisible);
     this.sweepOverlay.update(egoPose, isTopDown, this.overlayVisible);
 
     if (!this.overlayVisible) return;
     const meas =
       this.lastMeasurement ||
-      computePassingMeasurements(
-        egoPose,
-        this.egoSpec,
-        this.controller,
-        this.oncomingSpec,
-        this.egoRoute,
-        this.mirrorConfig
-      );
+      this.refreshMeasurement(egoPose);
 
     this.egoGuide.update(meas.egoFootprint, egoPose.y, this.egoSpec.dimensions.height);
     this.oncGuide.update(meas.oncomingFootprint, oncPose.y, this.oncomingSpec.dimensions.height);
@@ -856,9 +937,34 @@ export class PassingVerificationManager {
     );
     this.oncomingPinA.position.set(meas.oncoming.fromPt.x, laserY + 0.01, meas.oncoming.fromPt.z);
     this.oncomingPinB.position.set(meas.oncoming.toPt.x, laserY + 0.01, meas.oncoming.toPt.z);
+
+    const obs = meas.obstacle;
+    const showObsLaser = Boolean(this.obstaclesEnabled && obs?.enabled && obs.obstacleId);
+    this.obstacleLaserMesh.visible = showObsLaser;
+    this.obstaclePinA.visible = showObsLaser;
+    this.obstaclePinB.visible = showObsLaser;
+    if (showObsLaser) {
+      const obsLaserColor = obs.isCollision ? 0xef4444 : obs.isWarn ? 0xfacc15 : 0xfb923c;
+      this.obstacleLaserMesh.material.color.setHex(obsLaserColor);
+      this.obstaclePinA.material.color.setHex(obsLaserColor);
+      this.obstaclePinB.material.color.setHex(obsLaserColor);
+      const obsY = egoPose.y + (obs.vehiclePart !== 'body' || obs.obstaclePart === 'head' ? 2.15 : 0.22);
+      setStripPositions(
+        this.obstacleLaserMesh,
+        obs.fromPt.x,
+        obs.fromPt.z,
+        obs.toPt.x,
+        obs.toPt.z,
+        obsY,
+        0.048
+      );
+      this.obstaclePinA.position.set(obs.fromPt.x, obsY + 0.01, obs.fromPt.z);
+      this.obstaclePinB.position.set(obs.toPt.x, obsY + 0.01, obs.toPt.z);
+    }
   }
 
   dispose() {
+    this.obstacleManager.dispose();
     this.sweepOverlay.dispose();
     this.scene.remove(this.sweepOverlay.group);
     this.scene.remove(this.oncomingModel.root);

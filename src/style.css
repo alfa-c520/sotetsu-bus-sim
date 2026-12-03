@@ -784,8 +784,8 @@ html, body {
   padding-top: 8px;
   border-top: 1px solid rgba(56, 189, 248, 0.3);
   display: grid;
-  grid-template-columns: repeat(3, minmax(105px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(96px, 1fr));
+  gap: 6px;
 }
 
 .pm-item {
@@ -834,6 +834,11 @@ html, body {
 .pm-sub {
   font-size: 10px;
   color: #cbd5e1;
+}
+
+.pm-sub.warn {
+  color: #fde047;
+  font-weight: 800;
 }
 
 .pm-sub.danger {
@@ -939,6 +944,55 @@ html, body {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 6px;
+}
+
+.pp-obs-toggle {
+  width: 100%;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.pp-obs-toggle.active {
+  background: rgba(234, 88, 12, 0.32);
+  border-color: #fb923c;
+  color: #ffedd5;
+}
+
+.pp-pole-editor {
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  padding-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pp-pole-editor.dimmed {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.pp-pole-head {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.pp-pole-select {
+  flex: 1;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 5px;
+  padding: 2px 4px;
+  font-size: 10px;
+}
+
+.pp-btn.pp-xs {
+  flex: 0 0 auto;
+  min-width: 34px;
+  padding: 2px 5px;
+  font-size: 10px;
 }
 
 .pp-reset-btn {
