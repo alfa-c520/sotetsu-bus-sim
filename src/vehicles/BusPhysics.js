@@ -118,6 +118,8 @@ export class BusPhysics {
     // サスペンション姿勢・接地高さ追従
     this.pitch = 0;
     this.roll = 0;
+    this.roadPitch = 0;
+    this.roadSurfaceY = 0;
     this.pitchVel = 0;
     this.rollVel = 0;
     this.yVel = 0;
@@ -155,6 +157,8 @@ export class BusPhysics {
       heading: this.heading,
       pitch: this.pitch,
       roll: this.roll,
+      roadPitch: this.roadPitch,
+      roadSurfaceY: this.roadSurfaceY,
       kneelingAmount: this.kneelingAmount,
       steerAngle: this.steerAngle,
       steerWheelAngle: this.steerWheelAngle,
@@ -175,6 +179,11 @@ export class BusPhysics {
     pose.heading = lerpAngleRad(prev.heading, this.heading, t);
     pose.pitch = prev.pitch + (this.pitch - prev.pitch) * t;
     pose.roll = prev.roll + (this.roll - prev.roll) * t;
+    pose.roadPitch = prev.roadPitch + (this.roadPitch - prev.roadPitch) * t;
+    pose.roadSurfaceY = prev.roadSurfaceY + (this.roadSurfaceY - prev.roadSurfaceY) * t;
+    if (pose.y < pose.roadSurfaceY) {
+      pose.y = pose.roadSurfaceY;
+    }
     pose.kneelingAmount = prev.kneelingAmount + (this.kneelingAmount - prev.kneelingAmount) * t;
     pose.steerAngle = prev.steerAngle + (this.steerAngle - prev.steerAngle) * t;
     pose.steerWheelAngle = prev.steerWheelAngle + (this.steerWheelAngle - prev.steerWheelAngle) * t;
@@ -182,6 +191,23 @@ export class BusPhysics {
     pose.frontDoorOpen = prev.frontDoorOpen + (this.frontDoorOpen - prev.frontDoorOpen) * t;
     pose.midDoorOpen = prev.midDoorOpen + (this.midDoorOpen - prev.midDoorOpen) * t;
     return pose;
+  }
+
+  /**
+   * 後輪軸・中間・前輪軸の3点から路面接地Y座標（強制下限）と路面縦断ピッチを算出する
+   */
+  _computeRoadGroundState(x, z, heading, hintIdx) {
+    const L = Math.max(1.0, this.spec.dimensions.wheelbase);
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const rearSample = this.route.sampleRoad(x, z, hintIdx, heading);
+    const midSample = this.route.sampleRoad(x + fx * (L * 0.5), z + fz * (L * 0.5), rearSample.index, heading);
+    const frontSample = this.route.sampleRoad(x + fx * L, z + fz * L, rearSample.index, heading);
+    const chordMidY = 0.5 * (rearSample.y + frontSample.y);
+    const crestLift = Math.max(0, midSample.y - chordMidY);
+    const minGroundY = rearSample.y + crestLift;
+    const targetRoadPitch = Math.max(-0.15, Math.min(0.15, -Math.atan2(frontSample.y - rearSample.y, L)));
+    return { rearSample, minGroundY, targetRoadPitch };
   }
 
   resetToStop(stopIndex = 0) {
@@ -222,8 +248,11 @@ export class BusPhysics {
     this.hillHoldActive = false;
     this.speedLimiterActive = false;
     this.speedWarningActive = false;
-    this.roadSample = this.route.sampleRoad(this.x, this.z, this.hintWaypointIdx, this.heading);
-    this.y = this.roadSample.y;
+    const ground = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
+    this.roadSample = ground.rearSample;
+    this.roadSurfaceY = ground.minGroundY;
+    this.y = Math.max(this.roadSample.y, ground.minGroundY);
+    this.roadPitch = ground.targetRoadPitch;
     this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
     this.capturePrevState();
   }
@@ -236,18 +265,24 @@ export class BusPhysics {
     const laneOffset = -(halfW - 1.75);
     this.x = wp.x + wp.rx * laneOffset;
     this.z = wp.z + wp.rz * laneOffset;
-    this.y = wp.y;
     this.heading = wp.heading;
     this.speed = 0;
     this.speedKmh = 0;
     this.steerAngle = 0;
+    this.steerWheelAngle = 0;
     this.pitch = 0;
     this.roll = 0;
     this.pitchVel = 0;
     this.rollVel = 0;
     this.yVel = 0;
+    this.curbScraping = false;
     this.hintWaypointIdx = sample.index;
-    this.roadSample = this.route.sampleRoad(this.x, this.z, this.hintWaypointIdx, this.heading);
+    const ground = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
+    this.roadSample = ground.rearSample;
+    this.roadSurfaceY = ground.minGroundY;
+    this.y = Math.max(wp.y, ground.minGroundY);
+    this.roadPitch = ground.targetRoadPitch;
+    this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
     this.capturePrevState();
   }
 
@@ -503,11 +538,14 @@ export class BusPhysics {
       this.wheelSpin += (this.speed / wheelRad) * clampedDt;
     }
 
-    // 道路幅境界と縁石ソフトガード（歩道乗り上げ防止・接触検知）＋接地高さ臨界減衰＆デッドバンド
-    this.roadSample = this.route.sampleRoad(this.x, this.z, this.hintWaypointIdx, this.heading);
+    // 道路幅境界と縁石ソフトガード（歩道乗り上げ防止・接触検知）＋接地高さ臨界減衰・路面下限強制クランプ
+    const ground = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
+    this.roadSample = ground.rearSample;
     this.hintWaypointIdx = this.roadSample.index;
 
-    const targetY = this.roadSample.y;
+    const minGroundY = Math.max(this.roadSample.y, ground.minGroundY);
+    this.roadSurfaceY = minGroundY;
+    const targetY = minGroundY;
     const dy = targetY - this.y;
     if (Math.abs(dy) > 1.5) {
       this.y = targetY;
@@ -519,6 +557,18 @@ export class BusPhysics {
       const dampY = 2 * Math.sqrt(kY);
       this.yVel += (dy * kY - this.yVel * dampY) * clampedDt;
       this.y += this.yVel * clampedDt;
+    }
+    // 強制下限クランプ: 車体基準Y座標（タイヤ接地面）は絶対に直下の道路路面Y座標を下回らない
+    if (this.y < minGroundY) {
+      this.y = minGroundY;
+      if (this.yVel < 0) this.yVel = 0;
+    }
+
+    const pitchDiff = ground.targetRoadPitch - this.roadPitch;
+    if (Math.abs(pitchDiff) < 0.0002) {
+      this.roadPitch = ground.targetRoadPitch;
+    } else {
+      this.roadPitch += pitchDiff * Math.min(1, 14.0 * clampedDt);
     }
 
     // すべての有効道路（本線＋側道＋交差点合流ポリゴン）の和集合で縁石接触と押し戻しを判定
@@ -605,6 +655,18 @@ export class BusPhysics {
       this.z += pushSrc.pushZ * push * 0.65;
       this.speed *= 0.94;
       this.curbScraping = true;
+
+      // 押し戻しでXZ座標が移動した後も路面サンプルとY下限クランプを最新位置に同期
+      const postGround = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
+      this.roadSample = postGround.rearSample;
+      this.hintWaypointIdx = this.roadSample.index;
+      const postMinY = Math.max(this.roadSample.y, postGround.minGroundY);
+      this.roadSurfaceY = postMinY;
+      if (this.y < postMinY) {
+        this.y = postMinY;
+        if (this.yVel < 0) this.yVel = 0;
+      }
+      this.roadPitch = postGround.targetRoadPitch;
     }
 
     // エアサス ピッチ・ロール（完全臨界減衰 ζ=1.0＋微小変位デッドバンドで微振動・発振を完全抑止）

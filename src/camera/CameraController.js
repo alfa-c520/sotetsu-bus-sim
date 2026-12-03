@@ -191,13 +191,22 @@ export class CameraController {
     const dim = this.spec.dimensions;
     const sinH = Math.sin(physics.heading);
     const cosH = Math.cos(physics.heading);
+    const roadPitch = physics.roadPitch || 0;
+    const sinP = Math.sin(roadPitch);
+    const cosP = Math.cos(roadPitch);
+    const baseY = Math.max(
+      physics.y,
+      Number.isFinite(physics.roadSurfaceY) ? physics.roadSurfaceY : (physics.roadSample?.y ?? physics.y)
+    );
     const kneelY = -physics.kneelingAmount * this.spec.physics.kneelingDrop;
 
     const toWorld = (lx, ly, lz) => {
+      const py = ly * cosP - lz * sinP;
+      const pz = ly * sinP + lz * cosP;
       return new THREE.Vector3(
-        physics.x + lx * cosH + lz * sinH,
-        physics.y + ly + kneelY,
-        physics.z - lx * sinH + lz * cosH
+        physics.x + lx * cosH + pz * sinH,
+        baseY + py + kneelY,
+        physics.z - lx * sinH + pz * cosH
       );
     };
 

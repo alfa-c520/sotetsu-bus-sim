@@ -417,6 +417,7 @@ class SotetsuBusSimApp {
         stepper.reset();
         physics.resetToNearestRoad();
         signalManager.resetTracking();
+        this.hud.showSignalBanner('info', '↺ 現在位置の路面上に復帰しました', 1800);
       },
       openCalibration: () => {
         this.calibrationModal.open();

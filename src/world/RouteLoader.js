@@ -1,3 +1,105 @@
+export const MAX_ROAD_GRADE = 0.08;
+export const ELEVATION_SMOOTH_WINDOW = 7;
+
+function clampSegmentGrades(ys, segDist, maxGrade) {
+  const n = ys.length;
+  if (n < 2) return;
+  const effMax = Math.max(1e-4, maxGrade - 1e-5);
+  const maxIter = Math.min(2000, Math.max(400, n));
+
+  // 対称緩和クランプ（前進・後退を均等に歩み寄らせて端点バイアスを防ぐ）
+  for (let iter = 0; iter < maxIter; iter++) {
+    let maxAdjust = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const ds = segDist[i];
+      if (ds <= 1e-5) continue;
+      const maxDiff = effMax * ds;
+      const diff = ys[i + 1] - ys[i];
+      if (Math.abs(diff) > maxDiff) {
+        const excess = diff - Math.sign(diff) * maxDiff;
+        ys[i] += excess * 0.5;
+        ys[i + 1] -= excess * 0.5;
+        maxAdjust = Math.max(maxAdjust, Math.abs(excess) * 0.5);
+      }
+    }
+    for (let i = n - 2; i >= 0; i--) {
+      const ds = segDist[i];
+      if (ds <= 1e-5) continue;
+      const maxDiff = effMax * ds;
+      const diff = ys[i + 1] - ys[i];
+      if (Math.abs(diff) > maxDiff) {
+        const excess = diff - Math.sign(diff) * maxDiff;
+        ys[i] += excess * 0.5;
+        ys[i + 1] -= excess * 0.5;
+        maxAdjust = Math.max(maxAdjust, Math.abs(excess) * 0.5);
+      }
+    }
+    if (maxAdjust < 1e-6) break;
+  }
+
+  // 最終厳密保証パス（toFixed(3)丸め後も確実に maxGrade 以下へ収める）
+  const strictMax = Math.max(1e-4, maxGrade - 0.0004);
+  for (let i = 0; i < n - 1; i++) {
+    const ds = segDist[i];
+    if (ds <= 1e-5) {
+      ys[i + 1] = ys[i];
+      continue;
+    }
+    const maxDiff = strictMax * ds;
+    const diff = ys[i + 1] - ys[i];
+    if (diff > maxDiff) ys[i + 1] = ys[i] + maxDiff;
+    else if (diff < -maxDiff) ys[i + 1] = ys[i] - maxDiff;
+  }
+}
+
+function applyMovingAveragePass(ys, windowSize) {
+  const n = ys.length;
+  const half = Math.max(1, Math.floor(windowSize / 2));
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let k = -half; k <= half; k++) {
+      const idx = Math.max(0, Math.min(n - 1, i + k));
+      sum += ys[idx];
+    }
+    out[i] = sum / (half * 2 + 1);
+  }
+  return out;
+}
+
+/**
+ * 道路ウェイポイントの標高Y座標に対し、移動平均ローパスフィルタ（7点平滑化）と
+ * 最大縦断勾配クランプ（±8.0%）を適用して急勾配スパイク・断崖を除去する。
+ */
+export function smoothAndClampWaypointsElevation(points, options = {}) {
+  if (!Array.isArray(points) || points.length === 0) return [];
+  const maxGrade = options.maxGrade ?? MAX_ROAD_GRADE;
+  const windowSize = options.windowSize ?? ELEVATION_SMOOTH_WINDOW;
+  const clampOnly = Boolean(options.clampOnly);
+
+  const n = points.length;
+  const segDist = new Array(Math.max(0, n - 1));
+  for (let i = 0; i < n - 1; i++) {
+    segDist[i] = Math.hypot((points[i + 1].x ?? 0) - (points[i].x ?? 0), (points[i + 1].z ?? 0) - (points[i].z ?? 0));
+  }
+
+  let ys = points.map((p) => (Number.isFinite(p.y) ? p.y : 0));
+
+  if (!clampOnly && n >= 3) {
+    // 1. 急勾配スパイク除去（7点移動平均 × 2パス）
+    ys = applyMovingAveragePass(ys, windowSize);
+    ys = applyMovingAveragePass(ys, windowSize);
+    // 2. 双方向対称クランプ（±8.0%）
+    clampSegmentGrades(ys, segDist, maxGrade);
+    // 3. クランプ境界の角を取る仕上げ移動平均（5点 × 1パス）
+    ys = applyMovingAveragePass(ys, Math.max(5, windowSize - 2));
+  }
+
+  // 4. 最終厳密クランプ
+  clampSegmentGrades(ys, segDist, maxGrade);
+  return ys;
+}
+
 /**
  * 点 P(px, pz) から線分 AB への最近接点と距離を求める
  */
@@ -95,9 +197,10 @@ export function distOutsideConvexPolygon2D(px, pz, hull) {
 }
 
 export class RouteLoader {
-  constructor(rawData, direction = 'outbound') {
+  constructor(rawData, direction = 'outbound', options = {}) {
     this.raw = rawData;
     this.direction = direction; // 'outbound' (横浜駅西口→横浜車庫) | 'inbound' (横浜車庫→横浜駅西口)
+    this.options = options;
     this.waypoints = [];
     this.stops = [];
     this.totalLength = 0;
@@ -113,6 +216,17 @@ export class RouteLoader {
   _buildDirectionData() {
     // 往路・復路それぞれの専用JSON（route-hama7.json / route_inbound.json）をそのまま順方向で読み込む（単純反転は完全廃止）
     const srcPts = (this.raw.waypoints || []).map((p) => ({ ...p }));
+    if (!this.options?.skipElevationFilter && srcPts.length >= 2) {
+      const alreadyFiltered = Boolean(this.raw.meta?.elevationFiltered);
+      const filteredYs = smoothAndClampWaypointsElevation(srcPts, {
+        maxGrade: MAX_ROAD_GRADE,
+        windowSize: ELEVATION_SMOOTH_WINDOW,
+        clampOnly: alreadyFiltered,
+      });
+      for (let i = 0; i < srcPts.length; i++) {
+        srcPts[i].y = Number(filteredYs[i].toFixed(3));
+      }
+    }
 
     let accumS = 0;
     this.waypoints = srcPts.map((p, i) => {

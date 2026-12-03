@@ -11,6 +11,7 @@ import {
 
 export function buildBusModel(spec) {
   const root = new THREE.Group();
+  root.rotation.order = 'YXZ';
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
@@ -422,8 +423,12 @@ export function buildBusModel(spec) {
       }
     },
     updateVisuals(physics, winkerState, blinkOn) {
-      root.position.set(physics.x, physics.y, physics.z);
-      root.rotation.set(0, physics.heading, 0);
+      const roadY = Number.isFinite(physics.roadSurfaceY)
+        ? physics.roadSurfaceY
+        : (physics.roadSample?.y ?? physics.y);
+      const safeY = Math.max(physics.y, roadY);
+      root.position.set(physics.x, safeY, physics.z);
+      root.rotation.set(physics.roadPitch || 0, physics.heading, 0);
 
       const kneelDrop = physics.kneelingAmount * spec.physics.kneelingDrop;
       bodyGroup.position.y = -kneelDrop;

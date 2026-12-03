@@ -108,6 +108,7 @@ export class HUDController {
       'btn-sw-reverse': 'reverseGear',
       'btn-hud-mute': 'mute',
       'btn-hud-reset': 'resetRoad',
+      'btn-sw-reset-road': 'resetRoad',
       'btn-hud-menu': 'backToMenu',
       'btn-hud-cal': 'openCalibration',
     };

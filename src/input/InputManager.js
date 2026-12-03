@@ -68,6 +68,7 @@ export const ACTION_LABELS = {
   destination: '方向幕切替 (M)',
   parkingBrake: 'パーキングブレーキ (P)',
   reverseGear: '後退ギヤ切替 (V)',
+  resetRoad: '路面復帰 (R)',
   topDownCamera: '真上俯瞰カメラ (T)',
 };
 
