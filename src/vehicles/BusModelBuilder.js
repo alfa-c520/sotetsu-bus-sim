@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { computeAckermannWheelAngles } from './BusSpecs.js';
 import {
   createSotetsuSideTexture,
   createSotetsuFrontRearTexture,
@@ -436,8 +437,11 @@ export function buildBusModel(spec) {
       bodyGroup.rotation.z = -physics.roll;
 
       const spin = physics.wheelSpin;
-      wheels.fl.pivot.rotation.y = -physics.steerAngle;
-      wheels.fr.pivot.rotation.y = -physics.steerAngle;
+      const ack =
+        physics.ackermannWheels ||
+        computeAckermannWheelAngles(physics.steerAngle, dim.wheelbase, dim.treadFront ?? dim.trackWidth);
+      wheels.fl.pivot.rotation.y = -ack.left;
+      wheels.fr.pivot.rotation.y = -ack.right;
       wheels.fl.spinGroup.rotation.x = spin;
       wheels.fr.spinGroup.rotation.x = spin;
       wheels.rl.spinGroup.rotation.x = spin;

@@ -1,3 +1,5 @@
+import { computeAckermannWheelAngles } from './BusSpecs.js';
+
 export const BASE_STEER_GAIN = 0.58;
 export const LOW_SPEED_MAX_STEER_DEG = 46.0;
 export const MID_SPEED_MAX_STEER_DEG = 18.0;
@@ -61,12 +63,13 @@ function smoothstep01(t) {
 }
 
 /**
- * 車速に応じた最大実舵角 [deg]（低速 0〜25km/h で 46°、40km/h で 18°、60km/h で 8°）
+ * 車速に応じた最大実舵角 [deg]（低速 0〜25km/h は車両アッカーマン最大舵角、40km/h で 18°、60km/h で 8°）
  */
-export function computeMaxSteerAngleDeg(absKmh) {
-  if (absKmh <= 25) return LOW_SPEED_MAX_STEER_DEG;
+export function computeMaxSteerAngleDeg(absKmh, lowSpeedMaxDeg = LOW_SPEED_MAX_STEER_DEG) {
+  const topDeg = Number.isFinite(lowSpeedMaxDeg) ? lowSpeedMaxDeg : LOW_SPEED_MAX_STEER_DEG;
+  if (absKmh <= 25) return topDeg;
   if (absKmh <= 40) {
-    return LOW_SPEED_MAX_STEER_DEG - (LOW_SPEED_MAX_STEER_DEG - MID_SPEED_MAX_STEER_DEG) * smoothstep01((absKmh - 25) / 15);
+    return topDeg - (topDeg - MID_SPEED_MAX_STEER_DEG) * smoothstep01((absKmh - 25) / 15);
   }
   if (absKmh <= 60) {
     return MID_SPEED_MAX_STEER_DEG - (MID_SPEED_MAX_STEER_DEG - HIGH_SPEED_MAX_STEER_DEG) * smoothstep01((absKmh - 40) / 20);
@@ -74,8 +77,9 @@ export function computeMaxSteerAngleDeg(absKmh) {
   return HIGH_SPEED_MAX_STEER_DEG - (HIGH_SPEED_MAX_STEER_DEG - 6.0) * smoothstep01((absKmh - 60) / 20);
 }
 
-export function computeMaxSteerAngleRad(absKmh) {
-  return (computeMaxSteerAngleDeg(absKmh) * Math.PI) / 180;
+export function computeMaxSteerAngleRad(absKmh, maxSteerRad = null) {
+  const lowSpeedDeg = Number.isFinite(maxSteerRad) ? (maxSteerRad * 180) / Math.PI : LOW_SPEED_MAX_STEER_DEG;
+  return (computeMaxSteerAngleDeg(absKmh, lowSpeedDeg) * Math.PI) / 180;
 }
 
 export class BusPhysics {
@@ -94,6 +98,7 @@ export class BusPhysics {
     this.speedKmh = 0;
     this.steerAngle = 0; // rad (+ = 右切り, - = 左切り)
     this.steerWheelAngle = 0; // rad (ハンドル角)
+    this.ackermannWheels = { left: 0, right: 0, turnRadius: Infinity };
     this.wheelSpin = 0;
 
     // パワートレイン・エア圧
@@ -234,6 +239,7 @@ export class BusPhysics {
     this.speedKmh = 0;
     this.steerAngle = 0;
     this.steerWheelAngle = 0;
+    this.ackermannWheels = { left: 0, right: 0, turnRadius: Infinity };
     this.gear = 1;
     this.reverseMode = false;
     this.rpm = this.spec.physics.idleRpm;
@@ -270,6 +276,7 @@ export class BusPhysics {
     this.speedKmh = 0;
     this.steerAngle = 0;
     this.steerWheelAngle = 0;
+    this.ackermannWheels = { left: 0, right: 0, turnRadius: Infinity };
     this.pitch = 0;
     this.roll = 0;
     this.pitchVel = 0;
@@ -374,11 +381,11 @@ export class BusPhysics {
     const kTarget = this.kneelingTarget ? 1 : 0;
     this.kneelingAmount += Math.sign(kTarget - this.kneelingAmount) * Math.min(Math.abs(kTarget - this.kneelingAmount), 0.75 * clampedDt);
 
-    // 速度感応型ステアリング＋操舵角速度ダンピング（0〜25km/hで最大46°、40km/hで18°、60km/hで8°）
+    // 速度感応型ステアリング＋アッカーマン幾何学＋操舵角速度ダンピング
     const absKmh = Math.abs(this.speedKmh);
     const rawSteer = Math.max(-1, Math.min(1, input.steer || 0));
     const shapedSteer = Math.sign(rawSteer) * (0.65 * Math.abs(rawSteer) + 0.35 * rawSteer * rawSteer);
-    const effectiveMaxSteer = computeMaxSteerAngleRad(absKmh);
+    const effectiveMaxSteer = computeMaxSteerAngleRad(absKmh, p.maxSteerAngle);
     const targetSteer = shapedSteer * effectiveMaxSteer;
 
     const speedRateFactor = absKmh <= 25 ? 1.0 : 1 / (1 + (absKmh - 25) / 22);
@@ -389,8 +396,13 @@ export class BusPhysics {
     const dampedStep = diffSteer * Math.min(1, 7.5 * speedRateFactor * clampedDt);
     const maxStep = maxRate * clampedDt;
     this.steerAngle += Math.max(-maxStep, Math.min(maxStep, dampedStep));
-    this.steerWheelAngle =
-      (this.steerAngle / ((LOW_SPEED_MAX_STEER_DEG * Math.PI) / 180)) * (Math.PI * 2.5);
+    const refMaxSteer = p.maxSteerAngle || ((LOW_SPEED_MAX_STEER_DEG * Math.PI) / 180);
+    this.steerWheelAngle = (this.steerAngle / refMaxSteer) * (Math.PI * 2.5);
+    this.ackermannWheels = computeAckermannWheelAngles(
+      this.steerAngle,
+      this.spec.dimensions.wheelbase,
+      this.spec.dimensions.treadFront ?? this.spec.dimensions.trackWidth
+    );
 
     // 路面サンプリング
     this.roadSample = this.route.sampleRoad(this.x, this.z, this.hintWaypointIdx, this.heading);

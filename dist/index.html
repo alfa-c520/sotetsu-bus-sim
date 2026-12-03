@@ -8,8 +8,8 @@
     <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <title>相鉄バス 浜7系統 3Dシミュレーター | sotetsu-bus-sim</title>
-    <script type="module" crossorigin src="./assets/index-D7GJ02XH.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DUdASo2_.css">
+    <script type="module" crossorigin src="./assets/index-MesyLINU.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Davv66es.css">
   </head>
   <body>
     <canvas id="sim-canvas"></canvas>
@@ -72,14 +72,14 @@
           <h2>2. 車両を選択</h2>
           <div class="bus-grid">
             <button type="button" class="bus-card selected" data-bus="erga">
-              <div class="bus-tag">ISUZU ERGA / 2609号車</div>
-              <strong>いすゞ エルガ（ノンステップ）</strong>
-              <p>角型ヘッドライト＆フラットマスク。直4ターボの重厚な低速トルクと前輪オーバーハングの鋭い旋回特性。</p>
+              <div class="bus-tag">ISUZU ERGA / 2WG-LV290N5 (WB 5.30m)</div>
+              <strong>いすゞ エルガ（ノンステップ・N尺）</strong>
+              <p>全長10.43m / 全幅2.485m / WB5.30m / 最小回転半径8.3m。長いWBによる明確な内輪差特性。</p>
             </button>
             <button type="button" class="bus-card" data-bus="aerostar">
-              <div class="bus-tag">FUSO AERO STAR / 2564号車</div>
-              <strong>三菱ふそう エアロスター</strong>
-              <p>縦型異形ライト＆セーフティ窓の現行フェイス。マイルドなアクセル応答と独特の直6サウンド・シフトショック。</p>
+              <div class="bus-tag">FUSO AERO STAR / MP38FK K尺 (WB 4.995m)</div>
+              <strong>三菱ふそう エアロスター（K尺）</strong>
+              <p>全長10.705m / 全幅2.49m / WB4.995m / 前OH2.46m・後OH3.25m。オーバーハング角振り出し・尻振り顕著。</p>
             </button>
           </div>
         </section>
@@ -154,7 +154,10 @@
           <div id="passing-panel" class="passing-panel hidden">
             <div class="pp-header">
               <span>離合検証パネル</span>
-              <button type="button" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
+              <div class="pp-head-actions">
+                <button type="button" id="btn-pass-pause" class="pp-btn pp-pause-btn">⏸ 一時停止[P]</button>
+                <button type="button" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
+              </div>
             </div>
             <div class="pp-row">
               <button type="button" id="btn-pass-topdown" class="pp-btn">真上俯瞰 [T]</button>
@@ -163,6 +166,13 @@
               <button type="button" id="btn-pass-follow" class="pp-btn active">追従</button>
               <button type="button" id="btn-pass-overlay" class="pp-btn active">ガイド</button>
             </div>
+            <div class="pp-sweep-grid">
+              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="innerWheelDiff">内輪差(黄)</button>
+              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="frontOverhang">前外角(薄黄)</button>
+              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="tailSwing">尻振り(赤)</button>
+              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="trail">走行軌跡</button>
+            </div>
+            <div id="pass-sweep-metrics" class="pp-sweep-metrics">内輪差 --cm / 尻振り --cm</div>
             <div class="pp-mode-grid">
               <button type="button" class="pp-mode-btn active" data-pass-mode="limit">理論限界(15cm)</button>
               <button type="button" class="pp-mode-btn" data-pass-mode="ai">通常AI(40cm)</button>
@@ -171,6 +181,16 @@
             <div id="pass-static-row" class="pp-slider-row">
               <label for="pass-static-slider">配置位置: <span id="pass-static-val">58%</span></label>
               <input id="pass-static-slider" type="range" min="0" max="100" step="1" value="58" />
+            </div>
+            <div class="pp-mirror-grid">
+              <div class="pp-slider-row">
+                <label for="pass-mirror-left-slider">左ミラー: <span id="pass-mirror-left-val">+0.23m</span></label>
+                <input id="pass-mirror-left-slider" type="range" min="0.15" max="0.35" step="0.01" value="0.23" />
+              </div>
+              <div class="pp-slider-row">
+                <label for="pass-mirror-right-slider">右ミラー: <span id="pass-mirror-right-val">+0.28m</span></label>
+                <input id="pass-mirror-right-slider" type="range" min="0.15" max="0.35" step="0.01" value="0.28" />
+              </div>
             </div>
           </div>
         </div>

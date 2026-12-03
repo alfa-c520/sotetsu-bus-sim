@@ -1,32 +1,53 @@
 import * as THREE from 'three';
 import { pointToSegmentClosest2D } from '../world/RouteLoader.js';
 import { buildBusModel } from '../vehicles/BusModelBuilder.js';
-import { BUS_SPECS } from '../vehicles/BusSpecs.js';
+import { BUS_SPECS, computeAckermannWheelAngles } from '../vehicles/BusSpecs.js';
 import { computeMaxSteerAngleRad } from '../vehicles/BusPhysics.js';
+import { BtoSSweepOverlay } from './BtoSSweepOverlay.js';
+
+export const DEFAULT_MIRROR_CONFIG = {
+  leftProtrusion: 0.23,
+  rightProtrusion: 0.28,
+  minProtrusion: 0.15,
+  maxProtrusion: 0.35,
+};
+
+function clampMirrorProtrusion(val, fallback) {
+  const v = Number.isFinite(val) ? val : fallback;
+  return Math.max(DEFAULT_MIRROR_CONFIG.minProtrusion, Math.min(DEFAULT_MIRROR_CONFIG.maxProtrusion, v));
+}
 
 /**
- * BusModelBuilder.js と一致するミラー張り出し寸法 [m]
+ * サイドミラー先端張り出し寸法 [m]（調整可能：標準 左+0.23m / 右+0.28m、範囲 0.15m〜0.35m）
  * Three.js ローカル座標 (+X = 車体左, -X = 車体右, +Z = 車体前方)
  */
-export function getBusMirrorGeometriesLocal(spec) {
+export function getBusMirrorGeometriesLocal(spec, mirrorConfig = null) {
   const dim = spec.dimensions;
   const halfW = dim.width * 0.5;
   const frontZ = dim.wheelbase + dim.frontOverhang;
+  const leftProt = clampMirrorProtrusion(
+    mirrorConfig?.leftProtrusion ?? spec?.mirrors?.leftProtrusion,
+    DEFAULT_MIRROR_CONFIG.leftProtrusion
+  );
+  const rightProt = clampMirrorProtrusion(
+    mirrorConfig?.rightProtrusion ?? spec?.mirrors?.rightProtrusion,
+    DEFAULT_MIRROR_CONFIG.rightProtrusion
+  );
   return {
     left: {
-      minX: halfW + 0.11,
-      maxX: halfW + 0.33,
-      minZ: frontZ + 0.32,
-      maxZ: frontZ + 0.50,
-      tipX: halfW + 0.33,
-      tipZ: frontZ + 0.42,
+      minX: halfW + Math.min(0.08, leftProt * 0.5),
+      maxX: halfW + leftProt,
+      minZ: frontZ + 0.28,
+      maxZ: frontZ + 0.48,
+      tipX: halfW + leftProt,
+      tipZ: frontZ + 0.38,
     },
     right: {
-      minX: -(halfW + 0.35),
-      maxX: -(halfW + 0.13),
+      minX: -(halfW + rightProt),
+      maxX: -(halfW + Math.min(0.08, rightProt * 0.5)),
       minZ: frontZ + 0.04,
       maxZ: frontZ + 0.22,
-      tipX: -(halfW + 0.35),
+      tipX: -(halfW + rightProt),
       tipZ: frontZ + 0.14,
     },
   };
@@ -71,14 +92,14 @@ function makeRotatedWheelCornersWorld(pose, wx, wz, wheelW, wheelRad, steerAngle
 /**
  * 車両の全幅・前後オーバーハング・左右ミラー・4輪タイヤ接地面をワールド座標で算出する
  */
-export function computeBusFootprint(pose, spec) {
+export function computeBusFootprint(pose, spec, mirrorConfig = null) {
   const dim = spec.dimensions;
   const halfW = dim.width * 0.5;
   const rearZ = -dim.rearOverhang;
   const frontZ = dim.wheelbase + dim.frontOverhang;
 
   const bodyCorners = makeBoxCornersWorld(pose, -halfW, halfW, rearZ, frontZ);
-  const mirrorsLocal = getBusMirrorGeometriesLocal(spec);
+  const mirrorsLocal = getBusMirrorGeometriesLocal(spec, mirrorConfig);
   const leftMirrorPoly = makeBoxCornersWorld(
     pose,
     mirrorsLocal.left.minX,
@@ -96,13 +117,14 @@ export function computeBusFootprint(pose, spec) {
   const leftMirrorTip = localToWorldXZ(pose, mirrorsLocal.left.tipX, mirrorsLocal.left.tipZ);
   const rightMirrorTip = localToWorldXZ(pose, mirrorsLocal.right.tipX, mirrorsLocal.right.tipZ);
 
-  const halfTrack = dim.trackWidth * 0.5;
+  const halfTrack = (dim.treadFront ?? dim.trackWidth) * 0.5;
   const steer = pose.steerAngle || 0;
+  const ack = computeAckermannWheelAngles(steer, dim.wheelbase, dim.treadFront ?? dim.trackWidth);
   const tires = {
-    fl: makeRotatedWheelCornersWorld(pose, halfTrack, dim.wheelbase, dim.wheelWidth, dim.wheelRadius, steer),
-    fr: makeRotatedWheelCornersWorld(pose, -halfTrack, dim.wheelbase, dim.wheelWidth, dim.wheelRadius, steer),
-    rl: makeRotatedWheelCornersWorld(pose, halfTrack, 0, dim.wheelWidth, dim.wheelRadius, 0),
-    rr: makeRotatedWheelCornersWorld(pose, -halfTrack, 0, dim.wheelWidth, dim.wheelRadius, 0),
+    fl: makeRotatedWheelCornersWorld(pose, halfTrack, dim.wheelbase, dim.wheelWidth, dim.wheelRadius, ack.left),
+    fr: makeRotatedWheelCornersWorld(pose, -halfTrack, dim.wheelbase, dim.wheelWidth, dim.wheelRadius, ack.right),
+    rl: makeRotatedWheelCornersWorld(pose, dim.trackWidth * 0.5, 0, dim.wheelWidth, dim.wheelRadius, 0),
+    rr: makeRotatedWheelCornersWorld(pose, -dim.trackWidth * 0.5, 0, dim.wheelWidth, dim.wheelRadius, 0),
   };
 
   return {
@@ -263,10 +285,17 @@ export function computeLeftCurbMinDistance(pose, spec, routeLoader, hintIdx = -1
 /**
  * ① 左側歩道縁石までの最短距離、② 対向バス（車体またはミラー先端）までの最短距離を計測
  */
-export function computePassingMeasurements(egoPose, egoSpec, oncomingPose, oncomingSpec, egoRouteLoader) {
+export function computePassingMeasurements(
+  egoPose,
+  egoSpec,
+  oncomingPose,
+  oncomingSpec,
+  egoRouteLoader,
+  mirrorConfig = null
+) {
   const leftCurb = computeLeftCurbMinDistance(egoPose, egoSpec, egoRouteLoader);
-  const egoFoot = computeBusFootprint(egoPose, egoSpec);
-  const oncFoot = computeBusFootprint(oncomingPose, oncomingSpec);
+  const egoFoot = computeBusFootprint(egoPose, egoSpec, mirrorConfig);
+  const oncFoot = computeBusFootprint(oncomingPose, oncomingSpec, mirrorConfig);
 
   const bodyRes = closestDistBetweenConvexPolygons2D(egoFoot.bodyCorners, oncFoot.bodyCorners);
   let mirrorMinRes = { dist: Infinity, ptA: egoFoot.rightMirrorTip, ptB: oncFoot.rightMirrorTip };
@@ -365,7 +394,7 @@ export class OncomingBusController {
     this.y = sp.y;
     this.heading = sp.heading;
     const curv = sp.curvature || 0;
-    const maxSteer = computeMaxSteerAngleRad(0);
+    const maxSteer = computeMaxSteerAngleRad(0, this.spec.physics.maxSteerAngle);
     this.steerAngle = Math.max(-maxSteer, Math.min(maxSteer, Math.atan(dim.wheelbase * curv)));
     this.speed = 0;
     this.speedKmh = 0;
@@ -435,7 +464,7 @@ export class OncomingBusController {
     const distToAim = Math.max(2.0, Math.hypot(aimX - this.x, aimZ - this.z));
     // dTheta = -(speed / L) * tan(steer) * dt なので、alpha > 0 (左向きへ回頭) には負のsteerが必要
     const reqSteer = -Math.atan((2 * L * Math.sin(alpha)) / distToAim);
-    const maxSteer = computeMaxSteerAngleRad(Math.abs(this.speedKmh));
+    const maxSteer = computeMaxSteerAngleRad(Math.abs(this.speedKmh), this.spec.physics.maxSteerAngle);
     const targetSteer = Math.max(-maxSteer, Math.min(maxSteer, reqSteer));
     const steerRate = 2.6 * dt;
     this.steerAngle += Math.max(-steerRate, Math.min(steerRate, targetSteer - this.steerAngle));
@@ -682,7 +711,50 @@ export class PassingVerificationManager {
     // 15cm 理論限界基準ライン（自車側・対向側）
     this._addLimitGuideRibbons();
 
+    this.mirrorConfig = {
+      leftProtrusion: egoSpec?.mirrors?.leftProtrusion ?? DEFAULT_MIRROR_CONFIG.leftProtrusion,
+      rightProtrusion: egoSpec?.mirrors?.rightProtrusion ?? DEFAULT_MIRROR_CONFIG.rightProtrusion,
+    };
+
+    // BtoS式 掃過リボン（内輪差・前外角・尻振り）＆走行軌跡オーバーレイ
+    this.sweepOverlay = new BtoSSweepOverlay(this.egoSpec);
+    this.scene.add(this.sweepOverlay.group);
+
     this.lastMeasurement = null;
+  }
+
+  setMirrorProtrusion(side, meters) {
+    const clamped = clampMirrorProtrusion(
+      Number(meters),
+      side === 'left' ? DEFAULT_MIRROR_CONFIG.leftProtrusion : DEFAULT_MIRROR_CONFIG.rightProtrusion
+    );
+    if (side === 'left') {
+      this.mirrorConfig.leftProtrusion = clamped;
+    } else if (side === 'right') {
+      this.mirrorConfig.rightProtrusion = clamped;
+    }
+    return clamped;
+  }
+
+  setSweepToggle(key, enabled) {
+    this.sweepOverlay.setToggle(key, enabled);
+  }
+
+  getSweepMetrics() {
+    return this.sweepOverlay.lastMetrics;
+  }
+
+  refreshMeasurement(egoPhysics) {
+    if (!egoPhysics) return this.lastMeasurement;
+    this.lastMeasurement = computePassingMeasurements(
+      egoPhysics,
+      this.egoSpec,
+      this.controller,
+      this.oncomingSpec,
+      this.egoRoute,
+      this.mirrorConfig
+    );
+    return this.lastMeasurement;
   }
 
   _addLimitGuideRibbons() {
@@ -720,21 +792,19 @@ export class PassingVerificationManager {
       egoPhysics.resetToStop(0);
     }
     this.controller.reset();
+    this.sweepOverlay.clearTrail();
+    if (egoPhysics) {
+      this.refreshMeasurement(egoPhysics);
+    }
   }
 
   update(dt, egoPhysics) {
     this.controller.update(dt, egoPhysics);
-    this.lastMeasurement = computePassingMeasurements(
-      egoPhysics,
-      this.egoSpec,
-      this.controller,
-      this.oncomingSpec,
-      this.egoRoute
-    );
-    return this.lastMeasurement;
+    this.sweepOverlay.recordTrail(egoPhysics);
+    return this.refreshMeasurement(egoPhysics);
   }
 
-  updateVisuals(egoPose, blinkOn) {
+  updateVisuals(egoPose, blinkOn, isTopDown = false) {
     const oncPose = this.controller.getPose();
     const winker = {
       left: false,
@@ -745,10 +815,19 @@ export class PassingVerificationManager {
     };
     this.oncomingModel.updateVisuals(oncPose, winker, blinkOn);
 
+    this.sweepOverlay.update(egoPose, isTopDown, this.overlayVisible);
+
     if (!this.overlayVisible) return;
     const meas =
       this.lastMeasurement ||
-      computePassingMeasurements(egoPose, this.egoSpec, this.controller, this.oncomingSpec, this.egoRoute);
+      computePassingMeasurements(
+        egoPose,
+        this.egoSpec,
+        this.controller,
+        this.oncomingSpec,
+        this.egoRoute,
+        this.mirrorConfig
+      );
 
     this.egoGuide.update(meas.egoFootprint, egoPose.y, this.egoSpec.dimensions.height);
     this.oncGuide.update(meas.oncomingFootprint, oncPose.y, this.oncomingSpec.dimensions.height);
@@ -780,6 +859,8 @@ export class PassingVerificationManager {
   }
 
   dispose() {
+    this.sweepOverlay.dispose();
+    this.scene.remove(this.sweepOverlay.group);
     this.scene.remove(this.oncomingModel.root);
     this.scene.remove(this.overlayGroup);
   }

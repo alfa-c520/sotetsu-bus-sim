@@ -358,6 +358,38 @@ class SotetsuBusSimApp {
 
     const stepper = new FixedTimestepRunner(FIXED_DT, MAX_FRAME_DT);
     let lastStopStatus = stopManager.update(0, physics, winkerState);
+    let simPaused = false;
+
+    const elPassCurbCm = document.getElementById('pass-curb-cm');
+    const elPassTireStatus = document.getElementById('pass-tire-status');
+    const elPassOncomingCm = document.getElementById('pass-oncoming-cm');
+    const elPassOncomingKind = document.getElementById('pass-oncoming-kind');
+    const elPassRoadW = document.getElementById('pass-road-width');
+    const elPassAiStatus = document.getElementById('pass-ai-status');
+    const elPassTopdownBtn = document.getElementById('btn-pass-topdown');
+    const elPassFollowBtn = document.getElementById('btn-pass-follow');
+    const elPassOverlayBtn = document.getElementById('btn-pass-overlay');
+    const elPassPauseBtn = document.getElementById('btn-pass-pause');
+    const elPassSweepMetrics = document.getElementById('pass-sweep-metrics');
+    const elPassStaticRow = document.getElementById('pass-static-row');
+    const elPassStaticSlider = document.getElementById('pass-static-slider');
+    const elPassStaticVal = document.getElementById('pass-static-val');
+    const elPassMirrorLeftSlider = document.getElementById('pass-mirror-left-slider');
+    const elPassMirrorLeftVal = document.getElementById('pass-mirror-left-val');
+    const elPassMirrorRightSlider = document.getElementById('pass-mirror-right-slider');
+    const elPassMirrorRightVal = document.getElementById('pass-mirror-right-val');
+
+    const togglePassingPause = () => {
+      if (!isPassingMode) return;
+      simPaused = !simPaused;
+      stepper.reset();
+      if (simPaused) {
+        this.hud.showSignalBanner('info', '⏸ 一時停止中（俯瞰切替 [T]・ズーム・カメラ移動可）', 2200);
+      } else {
+        this.hud.showSignalBanner('info', '▶ 運行再開', 1200);
+      }
+      syncPassingPanelState();
+    };
 
     const actionHandlers = {
       winkerLeft: () => {
@@ -400,7 +432,11 @@ class SotetsuBusSimApp {
         stopManager.setNonServiceMode(Boolean(destOptions[destIndex]?.isNonService));
       },
       parkingBrake: () => {
-        physics.parkingBrake = !physics.parkingBrake;
+        if (isPassingMode) {
+          togglePassingPause();
+        } else {
+          physics.parkingBrake = !physics.parkingBrake;
+        }
       },
       reverseGear: () => {
         physics.toggleReverse();
@@ -417,6 +453,9 @@ class SotetsuBusSimApp {
         stepper.reset();
         physics.resetToNearestRoad();
         signalManager.resetTracking();
+        if (passingManager) {
+          passingManager.refreshMeasurement(physics);
+        }
         this.hud.showSignalBanner('info', '↺ 現在位置の路面上に復帰しました', 1800);
       },
       openCalibration: () => {
@@ -430,24 +469,15 @@ class SotetsuBusSimApp {
       },
     };
 
-    const elPassCurbCm = document.getElementById('pass-curb-cm');
-    const elPassTireStatus = document.getElementById('pass-tire-status');
-    const elPassOncomingCm = document.getElementById('pass-oncoming-cm');
-    const elPassOncomingKind = document.getElementById('pass-oncoming-kind');
-    const elPassRoadW = document.getElementById('pass-road-width');
-    const elPassAiStatus = document.getElementById('pass-ai-status');
-    const elPassTopdownBtn = document.getElementById('btn-pass-topdown');
-    const elPassFollowBtn = document.getElementById('btn-pass-follow');
-    const elPassOverlayBtn = document.getElementById('btn-pass-overlay');
-    const elPassStaticRow = document.getElementById('pass-static-row');
-    const elPassStaticSlider = document.getElementById('pass-static-slider');
-    const elPassStaticVal = document.getElementById('pass-static-val');
-
     const syncPassingPanelState = () => {
       elPassTopdownBtn?.classList.toggle('active', cameraCtrl.topDownActive);
       elPassFollowBtn?.classList.toggle('active', cameraCtrl.orthoFollow);
       if (elPassFollowBtn) {
         elPassFollowBtn.textContent = cameraCtrl.orthoFollow ? '追従' : '固定';
+      }
+      elPassPauseBtn?.classList.toggle('active', simPaused);
+      if (elPassPauseBtn) {
+        elPassPauseBtn.textContent = simPaused ? '▶ 再開[P]' : '⏸ 一時停止[P]';
       }
       if (passingManager) {
         elPassOverlayBtn?.classList.toggle('active', passingManager.overlayVisible);
@@ -455,16 +485,34 @@ class SotetsuBusSimApp {
         document.querySelectorAll('[data-pass-mode]').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.passMode === curMode);
         });
+        document.querySelectorAll('[data-sweep-toggle]').forEach((btn) => {
+          const k = btn.dataset.sweepToggle;
+          btn.classList.toggle('active', Boolean(passingManager.sweepOverlay?.toggles?.[k]));
+        });
         elPassStaticRow?.classList.toggle('dimmed', curMode !== 'static');
+        if (elPassMirrorLeftSlider) {
+          elPassMirrorLeftSlider.value = passingManager.mirrorConfig.leftProtrusion.toFixed(2);
+        }
+        if (elPassMirrorLeftVal) {
+          elPassMirrorLeftVal.textContent = `+${passingManager.mirrorConfig.leftProtrusion.toFixed(2)}m`;
+        }
+        if (elPassMirrorRightSlider) {
+          elPassMirrorRightSlider.value = passingManager.mirrorConfig.rightProtrusion.toFixed(2);
+        }
+        if (elPassMirrorRightVal) {
+          elPassMirrorRightVal.textContent = `+${passingManager.mirrorConfig.rightProtrusion.toFixed(2)}m`;
+        }
       }
     };
 
     const passingAbort = new AbortController();
     if (isPassingMode && passingManager) {
       const sig = { signal: passingAbort.signal };
+      elPassPauseBtn?.addEventListener('click', () => togglePassingPause(), sig);
       document.getElementById('btn-pass-reset')?.addEventListener(
         'click',
         () => {
+          simPaused = false;
           stepper.reset();
           passingManager.reset(physics);
           signalManager.resetTracking();
@@ -499,11 +547,24 @@ class SotetsuBusSimApp {
         },
         sig
       );
+      document.querySelectorAll('[data-sweep-toggle]').forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            const key = btn.dataset.sweepToggle;
+            const cur = Boolean(passingManager.sweepOverlay?.toggles?.[key]);
+            passingManager.setSweepToggle(key, !cur);
+            syncPassingPanelState();
+          },
+          sig
+        );
+      });
       document.querySelectorAll('[data-pass-mode]').forEach((btn) => {
         btn.addEventListener(
           'click',
           () => {
             passingManager.setMode(btn.dataset.passMode);
+            passingManager.refreshMeasurement(physics);
             syncPassingPanelState();
           },
           sig
@@ -518,6 +579,25 @@ class SotetsuBusSimApp {
             passingManager.setMode('static');
           }
           passingManager.setStaticProgress(pct);
+          passingManager.refreshMeasurement(physics);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassMirrorLeftSlider?.addEventListener(
+        'input',
+        (e) => {
+          passingManager.setMirrorProtrusion('left', Number(e.target.value));
+          passingManager.refreshMeasurement(physics);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elPassMirrorRightSlider?.addEventListener(
+        'input',
+        (e) => {
+          passingManager.setMirrorProtrusion('right', Number(e.target.value));
+          passingManager.refreshMeasurement(physics);
           syncPassingPanelState();
         },
         sig
@@ -596,26 +676,36 @@ class SotetsuBusSimApp {
       const input = this.input.poll();
       winkerState.braking = input.brake > 0.08 || Math.abs(physics.speedKmh) < 0.3;
 
-      // 物理・サスペンション・ゲーム進行は 60Hz 固定タイムステップで更新し、高Hz環境での微振動を解消
-      const { alpha } = stepper.advance(frameDt, (fixedDt) => {
-        elapsed += fixedDt;
-        physics.step(fixedDt, input);
-        if (passingManager) {
-          passingManager.update(fixedDt, physics);
-        }
-        signalManager.update(physics, elapsed);
-        lastStopStatus = stopManager.update(fixedDt, physics, winkerState);
-        stopObjects.update(fixedDt);
-      });
+      // 物理・サスペンション・ゲーム進行は 60Hz 固定タイムステップで更新（一時停止P中は停止しつつ俯瞰カメラ操作のみ継続）
+      let alpha = 1;
+      if (!simPaused) {
+        const res = stepper.advance(frameDt, (fixedDt) => {
+          elapsed += fixedDt;
+          physics.step(fixedDt, input);
+          if (passingManager) {
+            passingManager.update(fixedDt, physics);
+          }
+          signalManager.update(physics, elapsed);
+          lastStopStatus = stopManager.update(fixedDt, physics, winkerState);
+          stopObjects.update(fixedDt);
+        });
+        alpha = res.alpha;
+      }
 
-      const renderPose = physics.getInterpolatedState(alpha);
+      const renderPose = simPaused ? physics : physics.getInterpolatedState(alpha);
       world.update(elapsed, renderPose);
 
       const blinkOn = Math.floor(elapsed / 0.375) % 2 === 0;
       busModel.updateVisuals(renderPose, winkerState, blinkOn);
       if (passingManager) {
-        passingManager.updateVisuals(renderPose, blinkOn);
-        const m = passingManager.lastMeasurement;
+        passingManager.updateVisuals(renderPose, blinkOn, cameraCtrl.topDownActive);
+        const sm = passingManager.getSweepMetrics();
+        if (elPassSweepMetrics) {
+          elPassSweepMetrics.textContent = sm?.active
+            ? `内輪差 ${Math.round(sm.innerWheelDiffM * 100)}cm / 尻振り ${Math.round(sm.tailSwingM * 100)}cm`
+            : '直進中（操舵で掃過帯表示）';
+        }
+        const m = passingManager.lastMeasurement || passingManager.refreshMeasurement(physics);
         if (m) {
           if (elPassCurbCm) {
             elPassCurbCm.textContent = `${m.leftCurb.distanceCm} cm`;
