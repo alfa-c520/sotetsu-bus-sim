@@ -22,11 +22,16 @@ async function precacheAll(cache, bustHttpCache = true) {
   for (const url of PRECACHE_URLS) {
     const absUrl = new URL(url, self.location.href).href;
     const req = new Request(absUrl, { cache: bustHttpCache ? 'reload' : 'default' });
-    const res = await fetch(req);
-    if (!res.ok) {
-      throw new Error(`Precache failed (${res.status}) for ${url}`);
+    try {
+      const res = await fetch(req);
+      if (!res.ok) {
+        console.warn(`[SW] Precache skipped (${res.status}) for ${url}`);
+        continue;
+      }
+      await cache.put(absUrl, res);
+    } catch (err) {
+      console.warn(`[SW] Precache network error for ${url}:`, err);
     }
-    await cache.put(absUrl, res);
   }
 }
 
@@ -86,38 +91,34 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached =
-        (await cache.match(req, { ignoreSearch: true })) ||
-        (await caches.match(req, { ignoreSearch: true }));
-      if (cached) {
-        return cached;
-      }
-
-      if (req.mode === 'navigate') {
-        const indexCached =
-          (await cache.match(new URL('./index.html', self.location.href).href)) ||
-          (await cache.match(new URL('./', self.location.href).href)) ||
-          (await caches.match('./index.html')) ||
-          (await caches.match('./'));
-        if (indexCached) {
-          return indexCached;
-        }
-      }
+      const networkReq =
+        req.mode === 'navigate'
+          ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })
+          : new Request(req, { cache: 'no-cache' });
 
       try {
-        const res = await fetch(req);
+        const res = await fetch(networkReq);
         if (res && res.ok && (res.type === 'basic' || res.type === 'default')) {
           await cache.put(req, res.clone());
         }
         return res;
       } catch (err) {
+        const cached =
+          (await cache.match(req, { ignoreSearch: true })) ||
+          (await caches.match(req, { ignoreSearch: true }));
+        if (cached) {
+          return cached;
+        }
+
         if (req.mode === 'navigate') {
           const fallback =
             (await cache.match(new URL('./index.html', self.location.href).href)) ||
             (await cache.match(new URL('./', self.location.href).href)) ||
             (await caches.match('./index.html')) ||
             (await caches.match('./'));
-          if (fallback) return fallback;
+          if (fallback) {
+            return fallback;
+          }
         }
         throw err;
       }

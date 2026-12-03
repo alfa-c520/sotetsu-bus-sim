@@ -5,7 +5,14 @@ export async function registerServiceWorker(onStatusChange) {
   }
 
   try {
-    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const reg = await navigator.serviceWorker.register('./sw.js', {
+      scope: './',
+      updateViaCache: 'none',
+    });
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    reg.update().catch(() => {});
     const queryStatus = (worker) => {
       if (!worker || typeof MessageChannel === 'undefined') return;
       const ch = new MessageChannel();

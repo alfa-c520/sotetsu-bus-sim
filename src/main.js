@@ -50,7 +50,22 @@ class SotetsuBusSimApp {
     this._initStartMenu();
     this._bindGlobalControls();
     this._loadRouteData();
+    this._initVersionBadge();
     this._initPWA();
+  }
+
+  _initVersionBadge() {
+    const el = document.getElementById('app-version-badge');
+    if (!el) return;
+    if (typeof __APP_VERSION__ !== 'undefined') {
+      el.textContent = __APP_VERSION__;
+      return;
+    }
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    el.textContent =
+      `v${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}-` +
+      `${pad(now.getHours())}${pad(now.getMinutes())}`;
   }
 
   _initPWA() {
