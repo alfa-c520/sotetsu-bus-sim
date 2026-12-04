@@ -276,7 +276,7 @@ export function buildBusModel(spec) {
   const rightReverseGlow = makeEmissiveLamp(0.21 * sRatio, 0.11 * sRatio, reverseMat, Math.PI, false);
   rightReverseGlow.mesh.position.set(-0.802 * sRatio, 0.504 * sRatio, zRearBumperGlow);
 
-  // 乗降中表示灯（背面左下：前扉または中扉開時にオレンジ/アンバーLED発光 0xff8800/1.8、全閉時は暗緑消灯）
+  // 乗降中表示灯（背面左下：前扉または中扉開時にグリーンLED発光 0x00d864/1.8、全閉時は暗緑消灯）
   const buildJoukouchuTextures = () => {
     if (typeof document === 'undefined') return { onTex: null, offTex: null };
     const mk = (bg, fg, border) => {
@@ -301,7 +301,7 @@ export function buildBusModel(spec) {
       return tex;
     };
     return {
-      onTex: mk('#2b1400', '#ffb347', '#ff8800'),
+      onTex: mk('#064e3b', '#d1fae5', '#10b981'),
       offTex: mk('#0c1f17', '#2b4f3f', '#334155'),
     };
   };
@@ -567,13 +567,13 @@ export function buildBusModel(spec) {
       reverseMat.emissive.setHex(0xffffff);
       reverseMat.emissiveIntensity = revOn ? 1.8 : 0;
 
-      // 乗降中表示灯（前扉または中扉が開いている間のみアンバーLED発光 0xff8800 / 強度1.8、全閉時は消灯）
+      // 乗降中表示灯（前扉または中扉が開いている間のみグリーンLED発光 0x00d864 / 強度1.8、全閉時は消灯）
       joukouchuGlow.mesh.visible = true;
       if (anyDoorOpen) {
         joukouchuMat.map = jkOnTex;
         joukouchuMat.emissiveMap = jkOnTex;
         joukouchuMat.color.setHex(0xffffff);
-        joukouchuMat.emissive.setHex(0xff8800);
+        joukouchuMat.emissive.setHex(0x00d864);
         joukouchuMat.emissiveIntensity = 1.8;
       } else {
         joukouchuMat.map = jkOffTex;
