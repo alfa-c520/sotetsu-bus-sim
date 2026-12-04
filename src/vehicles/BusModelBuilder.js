@@ -18,8 +18,9 @@ export function buildBusModel(spec) {
 
   const exteriorGroup = new THREE.Group();
   const fallbackExteriorGroup = new THREE.Group();
+  const lampOverlayGroup = new THREE.Group();
   const cockpitGroup = new THREE.Group();
-  bodyGroup.add(exteriorGroup, fallbackExteriorGroup, cockpitGroup);
+  bodyGroup.add(exteriorGroup, fallbackExteriorGroup, lampOverlayGroup, cockpitGroup);
 
   const dim = spec.dimensions;
   const halfW = dim.width * 0.5;
@@ -82,68 +83,76 @@ export function buildBusModel(spec) {
     exteriorGroup.visible = !isCockpit && glbLoaded;
     fallbackExteriorGroup.visible = !isCockpit && !glbLoaded;
     wheelRootGroup.visible = !isCockpit && !glbLoaded;
+    lampOverlayGroup.visible = !isCockpit;
   };
 
-  const gltfLoader = new GLTFLoader();
-  gltfLoader.load(
-    './models/sotetsu_bus.glb',
-    (gltf) => {
-      const model = gltf.scene;
-      // ローカル -X がフロント、-Y(Three.js +Z) が左側面 → Y軸 +90°回転で +Z 前方, +X 左側面
-      model.rotation.y = Math.PI / 2;
-      model.updateMatrixWorld(true);
+  if (typeof window !== 'undefined') {
+    try {
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.load(
+        './models/sotetsu_bus.glb',
+        (gltf) => {
+          const model = gltf.scene;
+          // ローカル -X がフロント、-Y(Three.js +Z) が左側面 → Y軸 +90°回転で +Z 前方, +X 左側面
+          model.rotation.y = Math.PI / 2;
+          model.updateMatrixWorld(true);
 
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
+          const box = new THREE.Box3().setFromObject(model);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
 
-      const targetLen = dim.length;
-      const scale = size.z > 0.1 ? targetLen / size.z : 1;
-      model.scale.setScalar(scale);
-      model.updateMatrixWorld(true);
+          const targetLen = dim.length;
+          const scale = size.z > 0.1 ? targetLen / size.z : 1;
+          model.scale.setScalar(scale);
+          model.updateMatrixWorld(true);
 
-      const scaledBox = new THREE.Box3().setFromObject(model);
-      const scaledCenter = new THREE.Vector3();
-      scaledBox.getCenter(scaledCenter);
-      model.position.x -= scaledCenter.x;
-      model.position.y -= scaledBox.min.y;
-      model.position.z += bodyCenterZ - scaledCenter.z;
+          const scaledBox = new THREE.Box3().setFromObject(model);
+          const scaledCenter = new THREE.Vector3();
+          scaledBox.getCenter(scaledCenter);
+          model.position.x -= scaledCenter.x;
+          model.position.y -= scaledBox.min.y;
+          model.position.z += bodyCenterZ - scaledCenter.z;
 
-      model.traverse((child) => {
-        if (!child.isMesh) return;
-        child.castShadow = true;
-        // 曲面ボディのセルフシャドウによる斜め縞（シャドウアクネ）を防止
-        child.receiveShadow = false;
-        const mat = child.material;
-        if (mat && (mat.name === 'ToeiBus' || !glbMaterial)) {
-          glbMaterial = mat;
-          // 外部PNGを動的差し替え（後からGIMPで public/textures/sotetsu_baseColor.png を直接編集可能）
-          const dynamicBase = texLoader.load('./textures/sotetsu_baseColor.png', () => {
-            mat.needsUpdate = true;
+          model.traverse((child) => {
+            if (!child.isMesh) return;
+            child.castShadow = true;
+            // 曲面ボディのセルフシャドウによる斜め縞（シャドウアクネ）を防止
+            child.receiveShadow = false;
+            const mat = child.material;
+            if (mat && (mat.name === 'ToeiBus' || !glbMaterial)) {
+              glbMaterial = mat;
+              // 外部PNGを動的差し替え（後からGIMPで public/textures/sotetsu_baseColor.png を直接編集可能）
+              const dynamicBase = texLoader.load('./textures/sotetsu_baseColor.png', () => {
+                mat.needsUpdate = true;
+              });
+              dynamicBase.flipY = false;
+              dynamicBase.colorSpace = THREE.SRGBColorSpace;
+              dynamicBase.anisotropy = 4;
+              mat.map = dynamicBase;
+              mat.metalness = 0.12;
+              mat.roughness = 0.58;
+              applyDynamicEmissive(null);
+            }
           });
-          dynamicBase.flipY = false;
-          dynamicBase.colorSpace = THREE.SRGBColorSpace;
-          dynamicBase.anisotropy = 4;
-          mat.map = dynamicBase;
-          mat.metalness = 0.12;
-          mat.roughness = 0.58;
-          applyDynamicEmissive(null);
-        }
-      });
 
-      exteriorGroup.add(model);
-      glbLoaded = true;
-      syncViewVisibility();
-    },
-    undefined,
-    () => {
-      // GLB読み込み不可時はプロシージャル外装へ自動フォールバック
+          exteriorGroup.add(model);
+          glbLoaded = true;
+          syncViewVisibility();
+        },
+        undefined,
+        () => {
+          // GLB読み込み不可時はプロシージャル外装へ自動フォールバック
+          glbLoaded = false;
+          syncViewVisibility();
+        }
+      );
+    } catch {
       glbLoaded = false;
       syncViewVisibility();
     }
-  );
+  }
 
   // === B) プロシージャル外装（ロード中・フォールバック用） ===
   const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(dim.width - 0.04, 0.14, dim.length - 0.1), darkMat);
@@ -201,7 +210,7 @@ export function buildBusModel(spec) {
   midDoorGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 1.38), doorMat));
   fallbackExteriorGroup.add(frontDoorGroup, midDoorGroup);
 
-  // === D) 純正コンビランプ・バンパーバック灯・乗降中ランプ発光プレーン ===
+  // === D) リア尾灯・ブレーキ・バック灯・ウインカー・乗降中表示灯 ===
   const makeGlowPlane = (w, h, colorHex, zRotY = 0, map = null) => {
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
@@ -214,51 +223,102 @@ export function buildBusModel(spec) {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     mesh.rotation.y = zRotY;
     mesh.visible = false;
-    exteriorGroup.add(mesh);
+    lampOverlayGroup.add(mesh);
     return { mesh, mat };
   };
 
   const sRatio = dim.length / 10.43;
-  const zRearGlow = -2.914 * sRatio - 0.015; // 背面GLB表面よりわずかに後方
-  const zRearBumperGlow = -3.014 * sRatio;   // リアバンパー表面(-3.000)よりわずかに後方
-  const zFrontGlow = 7.36 * sRatio + 0.015;  // 前面GLB表面よりわずかに前方
+  // 実車 rearOverhang / frontOverhang に合わせて確実に外表面へ露出させる
+  const zRearGlow = rearZ + 0.086 * sRatio - 0.018;
+  const zRearBumperGlow = rearZ - 0.018;
+  const zFrontGlow = frontZ - 0.070 * sRatio + 0.018;
 
-  // 左コンビランプ (外側=ウインカー橙 +0.954, 内側=ブレーキ赤 +0.830)
+  // テールランプ（尾灯）兼ブレーキランプ（常時表示、通常走行時は暗赤0x880000/0.6、ブレーキ・駐車時は鮮烈赤0xff1100/2.2）
+  const tailBrakeMat = new THREE.MeshStandardMaterial({
+    color: 0x660000,
+    emissive: 0x880000,
+    emissiveIntensity: 0.6,
+    roughness: 0.25,
+    metalness: 0.05,
+    toneMapped: false,
+  });
+  const makeEmissiveLamp = (w, h, mat, zRotY = Math.PI, visible = true) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.rotation.y = zRotY;
+    mesh.visible = visible;
+    lampOverlayGroup.add(mesh);
+    return { mesh, mat };
+  };
+
+  // 左コンビランプ (外側=ウインカー橙 +0.954, 内側=尾灯/ブレーキ赤 +0.830)
   const leftRearWinkerGlow = makeGlowPlane(0.115 * sRatio, 0.185 * sRatio, '#ff9c1a', Math.PI);
   leftRearWinkerGlow.mesh.position.set(0.954 * sRatio, 1.185 * sRatio, zRearGlow);
-  const leftBrakeGlow = makeGlowPlane(0.115 * sRatio, 0.185 * sRatio, '#ff2626', Math.PI);
+  const leftBrakeGlow = makeEmissiveLamp(0.115 * sRatio, 0.185 * sRatio, tailBrakeMat, Math.PI, true);
   leftBrakeGlow.mesh.position.set(0.830 * sRatio, 1.185 * sRatio, zRearGlow);
 
-  // 右コンビランプ (内側=ブレーキ赤 -0.700, 外側=ウインカー橙 -0.824)
-  const rightBrakeGlow = makeGlowPlane(0.115 * sRatio, 0.185 * sRatio, '#ff2626', Math.PI);
+  // 右コンビランプ (内側=尾灯/ブレーキ赤 -0.700, 外側=ウインカー橙 -0.824)
+  const rightBrakeGlow = makeEmissiveLamp(0.115 * sRatio, 0.185 * sRatio, tailBrakeMat, Math.PI, true);
   rightBrakeGlow.mesh.position.set(-0.700 * sRatio, 1.185 * sRatio, zRearGlow);
   const rightRearWinkerGlow = makeGlowPlane(0.115 * sRatio, 0.185 * sRatio, '#ff9c1a', Math.PI);
   rightRearWinkerGlow.mesh.position.set(-0.824 * sRatio, 1.185 * sRatio, zRearGlow);
 
-  // バックランプ（リアバンパー左右の白レンズ位置へ移設、Rギヤ時のみ白発光）
-  const leftReverseGlow = makeGlowPlane(0.21 * sRatio, 0.11 * sRatio, '#ffffff', Math.PI);
+  // バックランプ（Rギヤ時のみ白色 0xffffff / 1.8 で点灯）
+  const reverseMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0xffffff,
+    emissiveIntensity: 0,
+    roughness: 0.2,
+    metalness: 0.05,
+    toneMapped: false,
+  });
+  const leftReverseGlow = makeEmissiveLamp(0.21 * sRatio, 0.11 * sRatio, reverseMat, Math.PI, false);
   leftReverseGlow.mesh.position.set(0.911 * sRatio, 0.504 * sRatio, zRearBumperGlow);
-  const rightReverseGlow = makeGlowPlane(0.21 * sRatio, 0.11 * sRatio, '#ffffff', Math.PI);
+  const rightReverseGlow = makeEmissiveLamp(0.21 * sRatio, 0.11 * sRatio, reverseMat, Math.PI, false);
   rightReverseGlow.mesh.position.set(-0.802 * sRatio, 0.504 * sRatio, zRearBumperGlow);
 
-  // 乗降中表示灯（左下位置：前扉または中扉が開いている間のみ緑発光）
-  const jkCanvas = document.createElement('canvas');
-  jkCanvas.width = 64;
-  jkCanvas.height = 160;
-  const jkCtx = jkCanvas.getContext('2d');
-  jkCtx.fillStyle = '#059669';
-  jkCtx.fillRect(0, 0, 64, 160);
-  jkCtx.fillStyle = '#ecfdf5';
-  jkCtx.font = 'bold 36px "Noto Sans JP", sans-serif';
-  jkCtx.textAlign = 'center';
-  jkCtx.textBaseline = 'middle';
-  jkCtx.fillText('乗', 32, 34);
-  jkCtx.fillText('降', 32, 80);
-  jkCtx.fillText('中', 32, 126);
-  const jkTex = new THREE.CanvasTexture(jkCanvas);
-  jkTex.colorSpace = THREE.SRGBColorSpace;
-  const joukouchuGlow = makeGlowPlane(0.16 * sRatio, 0.39 * sRatio, '#ffffff', Math.PI, jkTex);
+  // 乗降中表示灯（背面左下：前扉または中扉開時にオレンジ/アンバーLED発光 0xff8800/1.8、全閉時は暗緑消灯）
+  const buildJoukouchuTextures = () => {
+    if (typeof document === 'undefined') return { onTex: null, offTex: null };
+    const mk = (bg, fg, border) => {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 160;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 64, 160);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 60, 156);
+      ctx.fillStyle = fg;
+      ctx.font = 'bold 36px "Noto Sans JP", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('乗', 32, 34);
+      ctx.fillText('降', 32, 80);
+      ctx.fillText('中', 32, 126);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    return {
+      onTex: mk('#2b1400', '#ffb347', '#ff8800'),
+      offTex: mk('#0c1f17', '#2b4f3f', '#334155'),
+    };
+  };
+  const { onTex: jkOnTex, offTex: jkOffTex } = buildJoukouchuTextures();
+  const joukouchuMat = new THREE.MeshStandardMaterial({
+    color: 0x1f3a2e,
+    map: jkOffTex,
+    emissive: 0x000000,
+    emissiveMap: null,
+    emissiveIntensity: 0,
+    roughness: 0.3,
+    metalness: 0.05,
+    toneMapped: false,
+  });
+  const joukouchuGlow = makeEmissiveLamp(0.16 * sRatio, 0.39 * sRatio, joukouchuMat, Math.PI, true);
   joukouchuGlow.mesh.position.set(1.096 * sRatio, 0.806 * sRatio, zRearGlow);
+  let prevAnyDoorOpen = null;
 
   // フロントウィンカー発光プレーン（透明発光）
   const frontLeftWinkerGlow = makeGlowPlane(0.16 * sRatio, 0.12 * sRatio, '#ff9c1a', 0);
@@ -269,7 +329,7 @@ export function buildBusModel(spec) {
   const headlightMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
   const winkerLeftMat = new THREE.MeshBasicMaterial({ color: '#451a03' });
   const winkerRightMat = new THREE.MeshBasicMaterial({ color: '#451a03' });
-  const brakeLightMat = new THREE.MeshBasicMaterial({ color: '#7f1d1d' });
+  const brakeLightMat = tailBrakeMat;
 
   // === C) コックピット視点専用内装（運転席 右側 x = -0.68） ===
   const windshield = new THREE.Mesh(new THREE.PlaneGeometry(dim.width - 0.22, 1.44), glassMat);
@@ -416,7 +476,21 @@ export function buildBusModel(spec) {
     frontDoorGroup,
     midDoorGroup,
     mirrors: { rightMirror, leftMirror, underMirror },
-    lights: { headlightMat, winkerLeftMat, winkerRightMat, brakeLightMat, headSpot },
+    lights: {
+      headlightMat,
+      winkerLeftMat,
+      winkerRightMat,
+      brakeLightMat,
+      tailBrakeMat,
+      reverseMat,
+      joukouchuMat,
+      leftBrakeGlow,
+      rightBrakeGlow,
+      leftReverseGlow,
+      rightReverseGlow,
+      joukouchuGlow,
+      headSpot,
+    },
     setViewMode(mode) {
       if (currentViewMode !== mode) {
         currentViewMode = mode;
@@ -457,27 +531,64 @@ export function buildBusModel(spec) {
 
       const leftOn = (winkerState.left || winkerState.hazard) && blinkOn;
       const rightOn = (winkerState.right || winkerState.hazard) && blinkOn;
-      const brakeOn = Boolean(winkerState.braking);
+      const brakeOn = Boolean(winkerState.braking || physics.parkingBrake);
       const revOn = Boolean(physics.reverseMode);
-      const anyDoorOpen = physics.frontDoorOpen > 0.05 || physics.midDoorOpen > 0.05;
+      const anyDoorOpen =
+        (physics.frontDoorOpen ?? 0) > 0.01 ||
+        (physics.midDoorOpen ?? 0) > 0.01 ||
+        Boolean(physics.frontDoorTarget) ||
+        Boolean(physics.midDoorTarget);
 
       const setGlow = (g, on, op = 0.88) => {
         g.mesh.visible = on;
         g.mat.opacity = on ? op : 0;
       };
-      setGlow(leftBrakeGlow, brakeOn, 0.86);
-      setGlow(rightBrakeGlow, brakeOn, 0.86);
       setGlow(leftRearWinkerGlow, leftOn, 0.92);
       setGlow(frontLeftWinkerGlow, leftOn, 0.9);
       setGlow(rightRearWinkerGlow, rightOn, 0.92);
       setGlow(frontRightWinkerGlow, rightOn, 0.9);
-      setGlow(leftReverseGlow, revOn, 0.92);
-      setGlow(rightReverseGlow, revOn, 0.92);
-      setGlow(joukouchuGlow, anyDoorOpen, 0.95);
+
+      // テールランプ（通常走行: 暗赤0x880000 / 強度0.6）＆ブレーキ・駐車ブレーキ（鮮烈赤0xff1100 / 強度2.2）
+      leftBrakeGlow.mesh.visible = true;
+      rightBrakeGlow.mesh.visible = true;
+      if (brakeOn) {
+        tailBrakeMat.color.setHex(0xff2200);
+        tailBrakeMat.emissive.setHex(0xff1100);
+        tailBrakeMat.emissiveIntensity = 2.2;
+      } else {
+        tailBrakeMat.color.setHex(0x660000);
+        tailBrakeMat.emissive.setHex(0x880000);
+        tailBrakeMat.emissiveIntensity = 0.6;
+      }
+
+      // バックランプ（Rギヤ時のみ白発光 0xffffff / 強度1.8）
+      leftReverseGlow.mesh.visible = revOn;
+      rightReverseGlow.mesh.visible = revOn;
+      reverseMat.emissive.setHex(0xffffff);
+      reverseMat.emissiveIntensity = revOn ? 1.8 : 0;
+
+      // 乗降中表示灯（前扉または中扉が開いている間のみアンバーLED発光 0xff8800 / 強度1.8、全閉時は消灯）
+      joukouchuGlow.mesh.visible = true;
+      if (anyDoorOpen) {
+        joukouchuMat.map = jkOnTex;
+        joukouchuMat.emissiveMap = jkOnTex;
+        joukouchuMat.color.setHex(0xffffff);
+        joukouchuMat.emissive.setHex(0xff8800);
+        joukouchuMat.emissiveIntensity = 1.8;
+      } else {
+        joukouchuMat.map = jkOffTex;
+        joukouchuMat.emissiveMap = null;
+        joukouchuMat.color.setHex(0x1f3a2e);
+        joukouchuMat.emissive.setHex(0x000000);
+        joukouchuMat.emissiveIntensity = 0;
+      }
+      if (prevAnyDoorOpen !== anyDoorOpen) {
+        prevAnyDoorOpen = anyDoorOpen;
+        joukouchuMat.needsUpdate = true;
+      }
 
       winkerLeftMat.color.setHex(leftOn ? 0xf59e0b : 0x451a03);
       winkerRightMat.color.setHex(rightOn ? 0xf59e0b : 0x451a03);
-      brakeLightMat.color.setHex(brakeOn ? 0xef4444 : 0x7f1d1d);
       headSpot.intensity = winkerState.headlights ? 2.2 : 0;
 
       dashPanel.update(

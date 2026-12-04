@@ -113,7 +113,13 @@ export class HUDController {
       'btn-hud-cal': 'openCalibration',
     };
     for (const [id, fnName] of Object.entries(map)) {
-      document.getElementById(id)?.addEventListener('click', () => this._handlers?.[fnName]?.());
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.tabIndex = -1;
+      el.addEventListener('click', () => {
+        this._handlers?.[fnName]?.();
+        el.blur?.();
+      });
     }
   }
 

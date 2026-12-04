@@ -1,4 +1,4 @@
-import { CONTROLLER_PRESETS, ACTION_LABELS } from '../input/InputManager.js';
+import { CONTROLLER_PRESETS, ACTION_LABELS, formatGamepadBinding } from '../input/InputManager.js';
 
 export class CalibrationModal {
   constructor(inputManager) {
@@ -8,11 +8,18 @@ export class CalibrationModal {
     this._rafId = null;
 
     this._bindUI();
-    this.input.onButtonLearned = (action, btnIdx) => {
+    this.input.onButtonLearned = (action, binding, unboundActions = []) => {
       this._renderButtonBindings();
       const status = document.getElementById('cal-learn-status');
       if (status) {
-        status.textContent = `「${ACTION_LABELS[action]}」を Button ${btnIdx} に割り当てました`;
+        const label = ACTION_LABELS[action] || action;
+        const text = formatGamepadBinding(binding);
+        if (unboundActions.length > 0) {
+          const cleared = unboundActions.map((a) => ACTION_LABELS[a] || a).join('・');
+          status.textContent = `「${label}」を ${text} に割り当てました（重複した「${cleared}」を自動解除）`;
+        } else {
+          status.textContent = `「${label}」を ${text} に割り当てました`;
+        }
       }
     };
   }
@@ -116,19 +123,35 @@ export class CalibrationModal {
     if (!container) return;
     container.innerHTML = '';
     for (const [action, label] of Object.entries(ACTION_LABELS)) {
-      const btnNum = this.input.config.buttons[action] ?? '-';
+      const boundText = formatGamepadBinding(this.input.config.gamepadBindings?.[action]);
+      const isLearning = this.input.learningAction === action;
       const row = document.createElement('div');
       row.className = 'cal-bind-item';
       row.innerHTML = `
         <span class="cal-bind-label">${label}</span>
-        <button type="button" class="cal-learn-btn" data-action="${action}">
-          Btn ${btnNum}（変更）
-        </button>
+        <div class="cal-bind-actions">
+          <span class="cal-bind-badge">${boundText}</span>
+          <button type="button" class="cal-learn-btn ${isLearning ? 'learning' : ''}" data-action="${action}">
+            ${isLearning ? '待機中...' : '割り当て変更'}
+          </button>
+          <button type="button" class="cal-clear-btn" data-unbind="${action}" title="割り当て解除">解除</button>
+        </div>
       `;
-      row.querySelector('button').addEventListener('click', () => {
-        this.input.learningAction = action;
+      row.querySelector('.cal-learn-btn').addEventListener('click', () => {
+        this.input.startLearning(action);
+        this._renderButtonBindings();
         const status = document.getElementById('cal-learn-status');
-        if (status) status.textContent = `「${label}」に割り当てるゲームパッドボタンを押してください...`;
+        if (status) {
+          status.textContent = `「${label}」に割り当てるハンコンのボタンまたは十字キーを押してください...`;
+        }
+      });
+      row.querySelector('.cal-clear-btn').addEventListener('click', () => {
+        this.input.unbindGamepadAction(action);
+        this._renderButtonBindings();
+        const status = document.getElementById('cal-learn-status');
+        if (status) {
+          status.textContent = `「${label}」の割り当てを解除しました`;
+        }
       });
       container.appendChild(row);
     }
@@ -138,7 +161,7 @@ export class CalibrationModal {
     if (!this.modalEl) return;
     this.isOpen = true;
     this.input.isModalOpen = true;
-    this.input.learningAction = null;
+    this.input.cancelLearning();
     this._syncControlsFromConfig();
     this._renderButtonBindings();
     this.modalEl.classList.remove('hidden');
@@ -149,9 +172,10 @@ export class CalibrationModal {
     if (!this.modalEl) return;
     this.isOpen = false;
     this.input.isModalOpen = false;
-    this.input.learningAction = null;
+    this.input.cancelLearning();
     this.modalEl.classList.add('hidden');
     if (this._rafId) cancelAnimationFrame(this._rafId);
+    document.activeElement?.blur?.();
   }
 
   _startMonitorLoop() {
@@ -182,6 +206,14 @@ export class CalibrationModal {
         rawEl.textContent = snap.id
           ? `接続中: ${snap.id.slice(0, 42)} | Axes: [${snap.axes.join(', ')}] | Btn: [${snap.pressedButtons.join(', ')}]`
           : 'コントローラー未接続（PCキーボード操作は常に有効）';
+      }
+
+      const liveEl = document.getElementById('cal-live-monitor');
+      if (liveEl) {
+        const activeStr = snap.activeInputs?.length ? snap.activeInputs.join(', ') : 'なし';
+        const lastStr = snap.lastRawInput ? ` / 直前入力: ${snap.lastRawInput}` : '';
+        liveEl.textContent = `リアルタイム入力モニター｜押下中: ${activeStr}${lastStr}`;
+        liveEl.classList.toggle('active', Boolean(snap.activeInputs?.length));
       }
 
       this._rafId = requestAnimationFrame(updateMonitor);

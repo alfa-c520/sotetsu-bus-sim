@@ -258,6 +258,7 @@ class SotetsuBusSimApp {
     const routeLoader = new RouteLoader(routeData, simDir);
     const oppRouteLoader = oppRouteData ? new RouteLoader(oppRouteData, simDir === 'outbound' ? 'inbound' : 'outbound') : null;
 
+    document.activeElement?.blur?.();
     document.getElementById('start-screen')?.classList.add('hidden');
     document.getElementById('hud-root')?.classList.remove('hidden');
     document.getElementById('passing-measure-hud')?.classList.toggle('hidden', !isPassingMode);
@@ -789,7 +790,7 @@ class SotetsuBusSimApp {
       const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, rawFrameDt));
 
       const input = this.input.poll();
-      winkerState.braking = input.brake > 0.08 || Math.abs(physics.speedKmh) < 0.3;
+      winkerState.braking = input.brake > 0.02 || Boolean(input.handbrake) || Boolean(physics.parkingBrake);
 
       // 物理・サスペンション・ゲーム進行は 60Hz 固定タイムステップで更新（一時停止P中は停止しつつ俯瞰カメラ操作のみ継続）
       let alpha = 1;

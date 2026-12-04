@@ -1,4 +1,61 @@
-const STORAGE_KEY = 'sotetsu_bus_sim_controller_v1';
+const STORAGE_KEY = 'sotetsu_bus_sim_controller_v2';
+const LEGACY_STORAGE_KEY = 'sotetsu_bus_sim_controller_v1';
+
+export const DEFAULT_KEY_BINDINGS = {
+  KeyZ: 'winkerLeft',
+  KeyX: 'winkerRight',
+  KeyH: 'hazard',
+  Digit1: 'frontDoor',
+  Digit2: 'midDoor',
+  KeyK: 'kneeling',
+  KeyC: 'camera',
+  KeyT: 'topDownCamera',
+  KeyM: 'destination',
+  KeyP: 'parkingBrake',
+  KeyV: 'reverseGear',
+  KeyR: 'resetRoad',
+  KeyL: 'headlights',
+  KeyN: 'mute',
+};
+
+export function normalizeGamepadBinding(raw) {
+  if (raw === null || raw === undefined || raw === false) return null;
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0) {
+    return { type: 'button', index: raw };
+  }
+  if (typeof raw === 'object') {
+    if (raw.type === 'button' && Number.isInteger(raw.index) && raw.index >= 0) {
+      return { type: 'button', index: raw.index };
+    }
+    if (raw.type === 'axis' && Number.isInteger(raw.index) && raw.index >= 0) {
+      const dir = raw.dir < 0 ? -1 : 1;
+      return { type: 'axis', index: raw.index, dir };
+    }
+  }
+  return null;
+}
+
+export function isSameGamepadBinding(a, b) {
+  const na = normalizeGamepadBinding(a);
+  const nb = normalizeGamepadBinding(b);
+  if (!na || !nb) return false;
+  if (na.type !== nb.type || na.index !== nb.index) return false;
+  if (na.type === 'axis') return na.dir === nb.dir;
+  return true;
+}
+
+export function formatGamepadBinding(raw) {
+  const b = normalizeGamepadBinding(raw);
+  if (!b) return '未割当';
+  if (b.type === 'button') return `Btn ${b.index}`;
+  return `Axis ${b.index} (${b.dir > 0 ? '+' : '-'})`;
+}
+
+function digitalInputKey(binding) {
+  const b = normalizeGamepadBinding(binding);
+  if (!b) return null;
+  return b.type === 'button' ? `btn:${b.index}` : `axis:${b.index}:${b.dir}`;
+}
 
 export const CONTROLLER_PRESETS = {
   standard: {
@@ -17,6 +74,8 @@ export const CONTROLLER_PRESETS = {
       destination: 9,  // Start
       parkingBrake: 10,
       reverseGear: 11,
+      topDownCamera: null,
+      resetRoad: null,
     },
   },
   gt_force_combined: {
@@ -35,6 +94,8 @@ export const CONTROLLER_PRESETS = {
       destination: 7,
       parkingBrake: 8,
       reverseGear: 9,
+      topDownCamera: null,
+      resetRoad: null,
     },
   },
   gt_force_separate: {
@@ -53,6 +114,8 @@ export const CONTROLLER_PRESETS = {
       destination: 7,
       parkingBrake: 8,
       reverseGear: 9,
+      topDownCamera: null,
+      resetRoad: null,
     },
   },
 };
@@ -72,6 +135,21 @@ export const ACTION_LABELS = {
   topDownCamera: '真上俯瞰カメラ (T)',
 };
 
+function deduplicateGamepadBindings(rawMap) {
+  const clean = {};
+  const used = [];
+  for (const action of Object.keys(ACTION_LABELS)) {
+    const norm = normalizeGamepadBinding(rawMap?.[action]);
+    if (norm && !used.some((u) => isSameGamepadBinding(u, norm))) {
+      clean[action] = norm;
+      used.push(norm);
+    } else {
+      clean[action] = null;
+    }
+  }
+  return clean;
+}
+
 function clonePreset(name) {
   const base = CONTROLLER_PRESETS[name] || CONTROLLER_PRESETS.standard;
   return {
@@ -80,7 +158,7 @@ function clonePreset(name) {
     steering: { ...base.steering },
     throttle: { ...base.throttle },
     brake: { ...base.brake },
-    buttons: { ...base.buttons },
+    gamepadBindings: deduplicateGamepadBindings(base.buttons),
   };
 }
 
@@ -88,8 +166,11 @@ export class InputManager {
   constructor() {
     this.keys = new Set();
     this.isModalOpen = false;
+    this.keyBindings = { ...DEFAULT_KEY_BINDINGS };
     this.config = this._loadConfig();
-    this._prevGpButtons = new Map();
+    this._prevDigitalInputs = new Map();
+    this._suppressUntilRelease = new Set();
+    this._learnAxisBaseline = [];
     this._gestureNotified = false;
     this._historyLocked = false;
     this.learningAction = null;
@@ -104,6 +185,8 @@ export class InputManager {
       id: '',
       axes: [],
       pressedButtons: [],
+      activeInputs: [],
+      lastRawInput: '',
       output: { steer: 0, throttle: 0, brake: 0 },
     };
 
@@ -111,23 +194,26 @@ export class InputManager {
     this.actions = {};
     this.onFirstUserGesture = null;
 
-    this._bindKeyboard();
-    this._setupBackButtonGuard();
+    if (typeof window !== 'undefined') {
+      this._bindKeyboard();
+      this._setupBackButtonGuard();
+    }
   }
 
   _loadConfig() {
     try {
-      const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
+      const raw = globalThis.localStorage?.getItem(STORAGE_KEY) || globalThis.localStorage?.getItem(LEGACY_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         const def = clonePreset(parsed.preset || 'standard');
+        const sourceBindings = parsed.gamepadBindings || parsed.buttons || def.gamepadBindings;
         return {
           preset: parsed.preset || def.preset,
           deviceIndex: typeof parsed.deviceIndex === 'number' ? parsed.deviceIndex : null,
           steering: { ...def.steering, ...(parsed.steering || {}) },
           throttle: { ...def.throttle, ...(parsed.throttle || {}) },
           brake: { ...def.brake, ...(parsed.brake || {}) },
-          buttons: { ...def.buttons, ...(parsed.buttons || {}) },
+          gamepadBindings: deduplicateGamepadBindings(sourceBindings),
         };
       }
     } catch {
@@ -155,6 +241,44 @@ export class InputManager {
   updateConfig(fn) {
     fn(this.config);
     this.saveConfig();
+  }
+
+  /**
+   * 単一バインディング割り当て：同一入力が他アクションにあれば自動でUnbind（解除）する
+   */
+  assignGamepadBinding(action, rawBinding) {
+    if (!(action in ACTION_LABELS)) return { binding: null, unboundActions: [] };
+    const binding = normalizeGamepadBinding(rawBinding);
+    const unboundActions = [];
+    if (binding) {
+      for (const otherAction of Object.keys(ACTION_LABELS)) {
+        if (otherAction === action) continue;
+        if (isSameGamepadBinding(this.config.gamepadBindings[otherAction], binding)) {
+          this.config.gamepadBindings[otherAction] = null;
+          unboundActions.push(otherAction);
+        }
+      }
+    }
+    this.config.gamepadBindings[action] = binding;
+    this.saveConfig();
+    return { binding, unboundActions };
+  }
+
+  unbindGamepadAction(action) {
+    if (!(action in ACTION_LABELS)) return;
+    this.config.gamepadBindings[action] = null;
+    this.saveConfig();
+  }
+
+  startLearning(action) {
+    this.learningAction = action;
+    const { selected: gp } = this._getSelectedGamepad();
+    this._learnAxisBaseline = gp?.axes ? Array.from(gp.axes) : [];
+  }
+
+  cancelLearning() {
+    this.learningAction = null;
+    this._learnAxisBaseline = [];
   }
 
   _notifyGesture() {
@@ -187,22 +311,6 @@ export class InputManager {
 
   _bindKeyboard() {
     const blockCodes = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'BrowserBack', 'GoBack']);
-    const keyMap = {
-      KeyZ: 'winkerLeft',
-      KeyX: 'winkerRight',
-      KeyH: 'hazard',
-      Digit1: 'frontDoor',
-      Digit2: 'midDoor',
-      KeyK: 'kneeling',
-      KeyC: 'camera',
-      KeyT: 'topDownCamera',
-      KeyM: 'destination',
-      KeyP: 'parkingBrake',
-      KeyV: 'reverseGear',
-      KeyR: 'resetRoad',
-      KeyL: 'headlights',
-      KeyN: 'mute',
-    };
 
     window.addEventListener(
       'keydown',
@@ -220,8 +328,9 @@ export class InputManager {
           }
           return;
         }
-        if (!e.repeat && keyMap[e.code]) {
-          this.actions[keyMap[e.code]]?.();
+        const boundAction = this.keyBindings[e.code];
+        if (!e.repeat && boundAction) {
+          this.actions[boundAction]?.();
         }
         this.keys.add(e.code);
       },
@@ -316,37 +425,94 @@ export class InputManager {
 
     const { selected: gp, selectedIndex, devices } = this._getSelectedGamepad();
     const pressedButtons = [];
+    const activeInputs = [];
+    let lastRawInput = this.lastSnapshot.lastRawInput || '';
 
     if (gp) {
       gpSteer = this._evalAxis(gp.axes, this.config.steering);
       gpThrottle = this._evalPedal(gp, this.config.throttle);
       gpBrake = this._evalPedal(gp, this.config.brake);
 
+      const digitalCandidates = [];
       if (gp.buttons) {
         for (let b = 0; b < gp.buttons.length; b++) {
-          const isPressed = Boolean(gp.buttons[b]?.pressed);
-          const wasPressed = Boolean(this._prevGpButtons.get(b));
+          const btnObj = gp.buttons[b];
+          const isPressed = Boolean(btnObj?.pressed || (btnObj?.value ?? 0) > 0.55);
           if (isPressed) pressedButtons.push(b);
+          digitalCandidates.push({
+            binding: { type: 'button', index: b },
+            key: `btn:${b}`,
+            isActive: isPressed,
+            changedFromBaseline: true,
+          });
+        }
+      }
 
-          if (isPressed && !wasPressed) {
-            this._notifyGesture();
-            if (this.learningAction) {
-              this.config.buttons[this.learningAction] = b;
-              this.saveConfig();
+      // アナログステア・アナログペダルとして割り当て済みの軸はデジタル学習/発火対象から除外
+      const analogAxes = new Set([this.config.steering.axis]);
+      if (this.config.throttle.inputType === 'axis') analogAxes.add(this.config.throttle.axis);
+      if (this.config.brake.inputType === 'axis') analogAxes.add(this.config.brake.axis);
+
+      if (gp.axes) {
+        for (let j = 0; j < gp.axes.length; j++) {
+          if (analogAxes.has(j)) continue;
+          const val = gp.axes[j];
+          if (!Number.isFinite(val)) continue;
+          const baseVal = Number.isFinite(this._learnAxisBaseline[j]) ? this._learnAxisBaseline[j] : 0;
+          for (const dir of [1, -1]) {
+            const key = `axis:${j}:${dir}`;
+            const wasActive = Boolean(this._prevDigitalInputs.get(key));
+            const signed = val * dir;
+            const isActive = wasActive ? signed >= 0.4 : signed >= 0.72;
+            const changedFromBaseline = Math.abs(val - baseVal) >= 0.35;
+            digitalCandidates.push({
+              binding: { type: 'axis', index: j, dir },
+              key,
+              isActive,
+              changedFromBaseline,
+            });
+          }
+        }
+      }
+
+      for (const cand of digitalCandidates) {
+        if (cand.isActive) {
+          activeInputs.push(formatGamepadBinding(cand.binding));
+        } else {
+          this._suppressUntilRelease.delete(cand.key);
+        }
+
+        const wasActive = Boolean(this._prevDigitalInputs.get(cand.key));
+        this._prevDigitalInputs.set(cand.key, cand.isActive);
+
+        // 立ち上がりエッジ（押された瞬間の1フレームのみ発火）
+        if (cand.isActive && !wasActive) {
+          this._notifyGesture();
+          lastRawInput = formatGamepadBinding(cand.binding);
+
+          if (this.learningAction) {
+            if (cand.binding.type === 'button' || cand.changedFromBaseline) {
               const learned = this.learningAction;
               this.learningAction = null;
-              this.onButtonLearned?.(learned, b);
-            } else if (!this.isModalOpen) {
-              for (const [actionName, btnIdx] of Object.entries(this.config.buttons)) {
-                if (btnIdx === b) {
-                  this.actions[actionName]?.();
-                }
+              this._learnAxisBaseline = [];
+              this._suppressUntilRelease.add(cand.key);
+              const res = this.assignGamepadBinding(learned, cand.binding);
+              this.onButtonLearned?.(learned, res.binding, res.unboundActions);
+            }
+          } else if (!this.isModalOpen && !this._suppressUntilRelease.has(cand.key)) {
+            // 唯一のバインディングマップのみを参照し、一致した単一機能を発火
+            for (const [actionName, bound] of Object.entries(this.config.gamepadBindings)) {
+              if (isSameGamepadBinding(bound, cand.binding)) {
+                this.actions[actionName]?.();
+                break;
               }
             }
           }
-          this._prevGpButtons.set(b, isPressed);
         }
       }
+    } else {
+      this._prevDigitalInputs.clear();
+      this._suppressUntilRelease.clear();
     }
 
     const steer = Math.abs(gpSteer) > 0.01 ? gpSteer : kbSteer;
@@ -359,6 +525,8 @@ export class InputManager {
       id: gp?.id || '',
       axes: gp?.axes ? Array.from(gp.axes, (v) => Number(v.toFixed(3))) : [],
       pressedButtons,
+      activeInputs,
+      lastRawInput,
       output: { steer, throttle, brake },
     };
 

@@ -148,38 +148,38 @@
         <div class="hud-top-right">
           <canvas id="hud-minimap" width="150" height="115"></canvas>
           <div class="hud-util-btns">
-            <button type="button" id="btn-hud-fullscreen" title="フルスクリーン">⛶</button>
-            <button type="button" id="btn-hud-cal" title="コントローラー設定">🎮</button>
-            <button type="button" id="btn-hud-mute" title="音量切替">🔊</button>
-            <button type="button" id="btn-hud-reset" title="路面復帰 [R]">↺</button>
-            <button type="button" id="btn-hud-menu" title="メニュー">≡</button>
+            <button type="button" tabindex="-1" id="btn-hud-fullscreen" title="フルスクリーン">⛶</button>
+            <button type="button" tabindex="-1" id="btn-hud-cal" title="コントローラー設定">🎮</button>
+            <button type="button" tabindex="-1" id="btn-hud-mute" title="音量切替">🔊</button>
+            <button type="button" tabindex="-1" id="btn-hud-reset" title="路面復帰 [R]">↺</button>
+            <button type="button" tabindex="-1" id="btn-hud-menu" title="メニュー">≡</button>
           </div>
           <div id="passing-panel" class="passing-panel hidden">
             <div class="pp-header">
               <span>離合検証パネル</span>
               <div class="pp-head-actions">
-                <button type="button" id="btn-pass-pause" class="pp-btn pp-pause-btn">⏸ 一時停止[P]</button>
-                <button type="button" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
+                <button type="button" tabindex="-1" id="btn-pass-pause" class="pp-btn pp-pause-btn">⏸ 一時停止[P]</button>
+                <button type="button" tabindex="-1" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
               </div>
             </div>
             <div class="pp-row">
-              <button type="button" id="btn-pass-topdown" class="pp-btn">真上俯瞰 [T]</button>
-              <button type="button" id="btn-pass-zoom-in" class="pp-btn pp-sm">＋</button>
-              <button type="button" id="btn-pass-zoom-out" class="pp-btn pp-sm">－</button>
-              <button type="button" id="btn-pass-follow" class="pp-btn active">追従</button>
-              <button type="button" id="btn-pass-overlay" class="pp-btn active">ガイド</button>
+              <button type="button" tabindex="-1" id="btn-pass-topdown" class="pp-btn">真上俯瞰 [T]</button>
+              <button type="button" tabindex="-1" id="btn-pass-zoom-in" class="pp-btn pp-sm">＋</button>
+              <button type="button" tabindex="-1" id="btn-pass-zoom-out" class="pp-btn pp-sm">－</button>
+              <button type="button" tabindex="-1" id="btn-pass-follow" class="pp-btn active">追従</button>
+              <button type="button" tabindex="-1" id="btn-pass-overlay" class="pp-btn active">ガイド</button>
             </div>
             <div class="pp-sweep-grid">
-              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="innerWheelDiff">内輪差(黄)</button>
-              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="frontOverhang">前外角(薄黄)</button>
-              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="tailSwing">尻振り(赤)</button>
-              <button type="button" class="pp-sweep-btn active" data-sweep-toggle="trail">走行軌跡</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-sweep-toggle="innerWheelDiff">内輪差(黄)</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-sweep-toggle="frontOverhang">前外角(薄黄)</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-sweep-toggle="tailSwing">尻振り(赤)</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-sweep-toggle="trail">走行軌跡</button>
             </div>
             <div id="pass-sweep-metrics" class="pp-sweep-metrics">内輪差 --cm / 尻振り --cm</div>
             <div class="pp-mode-grid">
-              <button type="button" class="pp-mode-btn active" data-pass-mode="limit">理論限界(15cm)</button>
-              <button type="button" class="pp-mode-btn" data-pass-mode="ai">通常AI(40cm)</button>
-              <button type="button" class="pp-mode-btn" data-pass-mode="static">任意固定(停止)</button>
+              <button type="button" tabindex="-1" class="pp-mode-btn active" data-pass-mode="limit">理論限界(15cm)</button>
+              <button type="button" tabindex="-1" class="pp-mode-btn" data-pass-mode="ai">通常AI(40cm)</button>
+              <button type="button" tabindex="-1" class="pp-mode-btn" data-pass-mode="static">任意固定(停止)</button>
             </div>
             <div id="pass-static-row" class="pp-slider-row">
               <label for="pass-static-slider">配置位置: <span id="pass-static-val">58%</span></label>
@@ -195,12 +195,12 @@
                 <input id="pass-mirror-right-slider" type="range" min="0.15" max="0.35" step="0.01" value="0.28" />
               </div>
             </div>
-            <button type="button" id="btn-pass-obstacles" class="pp-btn pp-obs-toggle active">🚧 電柱・標識: ON</button>
+            <button type="button" tabindex="-1" id="btn-pass-obstacles" class="pp-btn pp-obs-toggle active">🚧 電柱・標識: ON</button>
             <div id="pass-pole-editor" class="pp-pole-editor">
               <div class="pp-pole-head">
                 <select id="pass-pole-select" class="pp-pole-select" aria-label="微調整する電柱"></select>
-                <button type="button" id="btn-pass-pole-export" class="pp-btn pp-xs" title="JSONをコピー">JSON</button>
-                <button type="button" id="btn-pass-pole-reset" class="pp-btn pp-xs" title="初期配置へ戻す">戻す</button>
+                <button type="button" tabindex="-1" id="btn-pass-pole-export" class="pp-btn pp-xs" title="JSONをコピー">JSON</button>
+                <button type="button" tabindex="-1" id="btn-pass-pole-reset" class="pp-btn pp-xs" title="初期配置へ戻す">戻す</button>
               </div>
               <div class="pp-mirror-grid">
                 <div class="pp-slider-row">
@@ -232,18 +232,18 @@
         </div>
 
         <div class="hud-switches">
-          <button type="button" id="btn-sw-winker-l" class="sw-btn">◀ 左[Z]</button>
-          <button type="button" id="btn-sw-hazard" class="sw-btn">⚠ ﾊｻﾞｰﾄﾞ[H]</button>
-          <button type="button" id="btn-sw-winker-r" class="sw-btn">右[X] ▶</button>
-          <button type="button" id="btn-sw-front-door" class="sw-btn">前扉[1]</button>
-          <button type="button" id="btn-sw-mid-door" class="sw-btn">中扉[2]</button>
-          <button type="button" id="btn-sw-kneeling" class="sw-btn">ﾆｰﾘﾝｸﾞ[K]</button>
-          <button type="button" id="btn-sw-parking" class="sw-btn">駐車[P]</button>
-          <button type="button" id="btn-sw-reverse" class="sw-btn">R[V]</button>
-          <button type="button" id="btn-sw-dest" class="sw-btn">幕[M]</button>
-          <button type="button" id="btn-sw-camera" class="sw-btn">視点[C]</button>
-          <button type="button" id="btn-sw-topdown" class="sw-btn">俯瞰[T]</button>
-          <button type="button" id="btn-sw-reset-road" class="sw-btn">↺ 路面復帰[R]</button>
+          <button type="button" tabindex="-1" id="btn-sw-winker-l" class="sw-btn">◀ 左[Z]</button>
+          <button type="button" tabindex="-1" id="btn-sw-hazard" class="sw-btn">⚠ ﾊｻﾞｰﾄﾞ[H]</button>
+          <button type="button" tabindex="-1" id="btn-sw-winker-r" class="sw-btn">右[X] ▶</button>
+          <button type="button" tabindex="-1" id="btn-sw-front-door" class="sw-btn">前扉[1]</button>
+          <button type="button" tabindex="-1" id="btn-sw-mid-door" class="sw-btn">中扉[2]</button>
+          <button type="button" tabindex="-1" id="btn-sw-kneeling" class="sw-btn">ﾆｰﾘﾝｸﾞ[K]</button>
+          <button type="button" tabindex="-1" id="btn-sw-parking" class="sw-btn">駐車[P]</button>
+          <button type="button" tabindex="-1" id="btn-sw-reverse" class="sw-btn">R[V]</button>
+          <button type="button" tabindex="-1" id="btn-sw-dest" class="sw-btn">幕[M]</button>
+          <button type="button" tabindex="-1" id="btn-sw-camera" class="sw-btn">視点[C]</button>
+          <button type="button" tabindex="-1" id="btn-sw-topdown" class="sw-btn">俯瞰[T]</button>
+          <button type="button" tabindex="-1" id="btn-sw-reset-road" class="sw-btn">↺ 路面復帰[R]</button>
         </div>
       </div>
     </div>
@@ -256,6 +256,7 @@
           <button type="button" id="btn-cal-close" class="btn-secondary">閉じる</button>
         </div>
         <div id="cal-raw-debug" class="cal-debug">コントローラー検出中...</div>
+        <div id="cal-live-monitor" class="cal-live-monitor">リアルタイム入力モニター｜押下中: なし</div>
 
         <div class="cal-top-row">
           <label>プリセット:
