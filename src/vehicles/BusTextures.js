@@ -495,7 +495,14 @@ export class DynamicFareDisplay {
     this.update({ stopName: '横浜駅西口', nextStopName: '岡野町', stopRequest: false });
   }
 
-  update({ stopName, nextStopName, stopRequest, fare = 220 }) {
+  update({
+    stopName,
+    nextStopName,
+    stopRequest,
+    fare = 220,
+    routeLabel = '相鉄バス',
+    isVerification = false,
+  }) {
     const { ctx, canvas } = this;
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -505,7 +512,28 @@ export class DynamicFareDisplay {
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 22px "Noto Sans JP", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('相鉄バス  浜7系統', 18, 31);
+    ctx.fillText(isVerification ? '相鉄バス  狭隘路離合検証' : routeLabel, 18, 31);
+
+    if (isVerification) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('検証ルート / VERIFICATION', 20, 78);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 30px "Noto Sans JP", sans-serif';
+      ctx.fillText(stopName || '市沢町 ⇔ 環2市沢下町', 20, 120);
+
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(16, 138, 480, 42);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('バス停乗降アクション無効', 256, 165);
+
+      this.texture.needsUpdate = true;
+      return;
+    }
 
     ctx.textAlign = 'right';
     ctx.font = 'bold 20px monospace';

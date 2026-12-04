@@ -263,6 +263,61 @@ export class BusPhysics {
     this.capturePrevState();
   }
 
+  resetToS(targetS, laneMarginM = 0.45) {
+    const sp = this.route.sampleRoadAtS(targetS);
+    const halfBusW = this.spec.dimensions.width * 0.5;
+    const latOffset = -Math.max(0.2, sp.roadHalfWidth - halfBusW - laneMarginM);
+    this.x = sp.x + sp.rx * latOffset;
+    this.z = sp.z + sp.rz * latOffset;
+    this.y = sp.y;
+    this.heading = sp.heading;
+    this.hintWaypointIdx = sp.index || 0;
+
+    this.speed = 0;
+    this.speedKmh = 0;
+    this.steerAngle = 0;
+    this.steerWheelAngle = 0;
+    this.ackermannWheels = { left: 0, right: 0, turnRadius: Infinity };
+    this.gear = 1;
+    this.reverseMode = false;
+    this.rpm = this.spec.physics.idleRpm;
+    this.smoothedThrottle = 0;
+    this.shiftTimer = 0;
+    this.shiftShock = 0;
+    this.frontDoorTarget = false;
+    this.midDoorTarget = false;
+    this.frontDoorOpen = 0;
+    this.midDoorOpen = 0;
+    this.kneelingTarget = false;
+    this.kneelingAmount = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.pitchVel = 0;
+    this.rollVel = 0;
+    this.yVel = 0;
+    this.curbScraping = false;
+    this.hardBraking = false;
+    this.hillHoldActive = false;
+    this.speedLimiterActive = false;
+    this.speedWarningActive = false;
+    this.tireCurbStatus = {
+      fl: false,
+      fr: false,
+      rl: false,
+      rr: false,
+      anyContact: false,
+      anyMounted: false,
+      leftMinClearanceM: laneMarginM,
+    };
+    const ground = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
+    this.roadSample = ground.rearSample;
+    this.roadSurfaceY = ground.minGroundY;
+    this.y = Math.max(this.roadSample.y, ground.minGroundY);
+    this.roadPitch = ground.targetRoadPitch;
+    this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
+    this.capturePrevState();
+  }
+
   resetToNearestRoad() {
     const sample = this.route.sampleRoad(this.x, this.z, this.hintWaypointIdx, this.heading);
     const wp = this.route.waypoints[sample.index];

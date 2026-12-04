@@ -35,6 +35,7 @@ class SotetsuBusSimApp {
     this.inboundRouteData = null;
     this.selectedDirection = 'outbound';
     this.selectedPassingDirection = 'outbound';
+    this.selectedPassingStart = 'after_turn';
     this.selectedBusId = 'erga';
     this.selectedQuality = 'auto';
     this.mirrorHalfRate = /Android|Retroid|Mobile/i.test(navigator.userAgent);
@@ -185,14 +186,26 @@ class SotetsuBusSimApp {
     }
 
     document.getElementById('btn-start-sim')?.addEventListener('click', () => this.startSimulation());
+    const passStartRow = document.getElementById('passing-start-row');
     document.querySelectorAll('[data-pass-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.selectedPassingDirection = btn.dataset.passDir;
         document.querySelectorAll('[data-pass-dir]').forEach((b) => b.classList.toggle('selected', b === btn));
+        passStartRow?.classList.toggle('dimmed', this.selectedPassingDirection !== 'outbound');
+      });
+    });
+    document.querySelectorAll('[data-pass-start]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedPassingStart = btn.dataset.passStart;
+        document.querySelectorAll('[data-pass-start]').forEach((b) => b.classList.toggle('selected', b === btn));
       });
     });
     document.getElementById('btn-start-passing-mode')?.addEventListener('click', () =>
-      this.startSimulation({ mode: 'passing', direction: this.selectedPassingDirection })
+      this.startSimulation({
+        mode: 'passing',
+        direction: this.selectedPassingDirection,
+        startPoint: this.selectedPassingStart,
+      })
     );
     document.getElementById('btn-menu-cal')?.addEventListener('click', () => this.calibrationModal.open());
     document.getElementById('btn-result-menu')?.addEventListener('click', () => {
@@ -258,11 +271,24 @@ class SotetsuBusSimApp {
     const routeLoader = new RouteLoader(routeData, simDir);
     const oppRouteLoader = oppRouteData ? new RouteLoader(oppRouteData, simDir === 'outbound' ? 'inbound' : 'outbound') : null;
 
+    const startPoints = routeData.meta?.startPoints || {};
+    let passingStartPoint =
+      simDir === 'outbound' ? options.startPoint || this.selectedPassingStart || 'after_turn' : 'default';
+    const resolvePassingStartS = () => {
+      if (!isPassingMode) return null;
+      if (Number.isFinite(startPoints[passingStartPoint])) return startPoints[passingStartPoint];
+      if (Number.isFinite(startPoints.after_turn)) return startPoints.after_turn;
+      return Number.isFinite(startPoints.default) ? startPoints.default : null;
+    };
+    let passingStartS = resolvePassingStartS();
+
     document.activeElement?.blur?.();
     document.getElementById('start-screen')?.classList.add('hidden');
     document.getElementById('hud-root')?.classList.remove('hidden');
     document.getElementById('passing-measure-hud')?.classList.toggle('hidden', !isPassingMode);
     document.getElementById('passing-panel')?.classList.toggle('hidden', !isPassingMode);
+    document.getElementById('btn-sw-front-door')?.classList.toggle('hidden', isPassingMode);
+    document.getElementById('btn-sw-mid-door')?.classList.toggle('hidden', isPassingMode);
 
     const canvas = document.getElementById('sim-canvas');
     const renderer = new THREE.WebGLRenderer({
@@ -281,11 +307,16 @@ class SotetsuBusSimApp {
     const world = new WorldBuilder(scene, routeLoader, quality, allPolylines);
     world.build();
 
-    const stopObjects = new BusStopObjects(scene, routeLoader, world.roadMask, world.filteredSideRoads);
+    const stopObjects = new BusStopObjects(scene, routeLoader, world.roadMask, world.filteredSideRoads, {
+      disablePassengers: isPassingMode,
+    });
     const busModel = buildBusModel(spec);
     scene.add(busModel.root);
 
     const physics = new BusPhysics(spec, routeLoader);
+    if (isPassingMode && Number.isFinite(passingStartS)) {
+      physics.resetToS(passingStartS);
+    }
     world.update(0, physics);
     const mirrorFrameSkip = this.mirrorHalfRate || quality === 'low' ? 2 : 1;
     const cameraCtrl = new CameraController(renderer, scene, busModel, spec, quality, {
@@ -297,6 +328,7 @@ class SotetsuBusSimApp {
         ? new PassingVerificationManager(scene, spec, routeLoader, oppRouteLoader, routeEntry, {
             obstaclesData: this.ichizawaObstaclesData,
             baseOutboundRoute: simDir === 'outbound' ? routeLoader : oppRouteLoader,
+            startS: passingStartS,
           })
         : null;
 
@@ -307,7 +339,9 @@ class SotetsuBusSimApp {
 
     const destOptions = getDestinationOptionsForRoute(routeEntry);
 
-    const stopManager = new BusStopManager(routeLoader, this.audio, stopObjects);
+    const stopManager = new BusStopManager(routeLoader, this.audio, stopObjects, {
+      disableStopActions: isPassingMode,
+    });
     stopManager.onEvaluation = (rec) => this.hud.showEvaluation(rec);
     stopManager.onStopPassed = ({ stop, penalty }) => {
       this.hud.showSignalBanner(
@@ -347,6 +381,16 @@ class SotetsuBusSimApp {
     };
 
     const updateFareBoard = (status) => {
+      if (isPassingMode) {
+        busModel.fareDisplay.update({
+          stopName: '市沢町 ⇔ 環2市沢下町',
+          nextStopName: '',
+          stopRequest: false,
+          isVerification: true,
+        });
+        return;
+      }
+
       const target = stopManager.getCurrentTargetStop();
       const bs = stopManager.boardingState;
       const isOrigin = bs === 'origin_ready' || bs === 'origin_boarding' || bs === 'origin_completed';
@@ -366,10 +410,12 @@ class SotetsuBusSimApp {
         nextName = target.name;
       }
 
+      const routeLabel = routeEntry?.routeNo ? `相鉄バス  ${routeEntry.routeNo}系統` : '相鉄バス';
       busModel.fareDisplay.update({
         stopName: currentName,
         nextStopName: nextName,
         stopRequest: Boolean(status?.stopRequestActive),
+        routeLabel,
       });
     };
     stopManager.onStateChange = () => updateFareBoard({ stopRequestActive: stopManager.stopRequestActive });
@@ -406,6 +452,7 @@ class SotetsuBusSimApp {
     const elPassPoleOffsetVal = document.getElementById('pass-pole-offset-val');
     const elPassPoleSSlider = document.getElementById('pass-pole-s-slider');
     const elPassPoleSVal = document.getElementById('pass-pole-s-val');
+    const elPassStartRow = document.getElementById('pass-start-panel-row');
 
     const togglePassingPause = () => {
       if (!isPassingMode) return;
@@ -432,11 +479,13 @@ class SotetsuBusSimApp {
         winkerState.hazard = !winkerState.hazard;
       },
       frontDoor: () => {
+        if (isPassingMode) return;
         if (physics.toggleFrontDoor()) {
           this.audio.playDoorOperation(physics.frontDoorTarget);
         }
       },
       midDoor: () => {
+        if (isPassingMode) return;
         if (physics.toggleMidDoor()) {
           this.audio.playDoorOperation(physics.midDoorTarget);
         }
@@ -508,6 +557,10 @@ class SotetsuBusSimApp {
         elPassPauseBtn.textContent = simPaused ? '▶ 再開[P]' : '⏸ 一時停止[P]';
       }
       if (passingManager) {
+        elPassStartRow?.classList.toggle('hidden', !(isPassingMode && simDir === 'outbound'));
+        document.querySelectorAll('[data-pass-panel-start]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.passPanelStart === passingStartPoint);
+        });
         elPassOverlayBtn?.classList.toggle('active', passingManager.overlayVisible);
         const curMode = passingManager.controller.mode;
         document.querySelectorAll('[data-pass-mode]').forEach((btn) => {
@@ -563,6 +616,23 @@ class SotetsuBusSimApp {
     if (isPassingMode && passingManager) {
       const sig = { signal: passingAbort.signal };
       elPassPauseBtn?.addEventListener('click', () => togglePassingPause(), sig);
+      document.querySelectorAll('[data-pass-panel-start]').forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            if (simDir !== 'outbound') return;
+            passingStartPoint = btn.dataset.passPanelStart;
+            passingStartS = resolvePassingStartS();
+            simPaused = false;
+            stepper.reset();
+            passingManager.setStartS(passingStartS);
+            passingManager.reset(physics);
+            signalManager.resetTracking();
+            syncPassingPanelState();
+          },
+          sig
+        );
+      });
       document.getElementById('btn-pass-reset')?.addEventListener(
         'click',
         () => {
@@ -932,6 +1002,8 @@ class SotetsuBusSimApp {
     }
     document.getElementById('passing-measure-hud')?.classList.add('hidden');
     document.getElementById('passing-panel')?.classList.add('hidden');
+    document.getElementById('btn-sw-front-door')?.classList.remove('hidden');
+    document.getElementById('btn-sw-mid-door')?.classList.remove('hidden');
     this.hud.hideSignalBanner();
     document.getElementById('hud-root')?.classList.add('hidden');
     document.getElementById('start-screen')?.classList.remove('hidden');

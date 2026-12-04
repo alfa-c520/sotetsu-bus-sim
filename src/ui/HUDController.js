@@ -156,7 +156,40 @@ export class HUDController {
       this.elSafeScore.classList.toggle('danger', (stopStatus.redLightViolations || 0) > 0);
     }
 
-    if (stopStatus?.targetStop) {
+    if (stopStatus?.disabled) {
+      if (this.elNextStop) {
+        this.elNextStop.textContent =
+          routeLoader.direction === 'inbound'
+            ? '狭隘路離合検証（上り：環2市沢下町 → 市沢町）'
+            : '狭隘路離合検証（下り：市沢町 → 環2市沢下町）';
+      }
+      if (this.elStopDist) {
+        this.elStopDist.textContent = '';
+        this.elStopDist.style.display = 'none';
+      }
+      if (this.elPassengers) {
+        this.elPassengers.style.display = 'none';
+      }
+      if (this.elStopReq) {
+        this.elStopReq.classList.remove('active');
+        this.elStopReq.style.display = 'none';
+      }
+      if (this.elBoardingInfo) {
+        this.elBoardingInfo.classList.add('hidden');
+      }
+      const prog = routeLoader.totalLength > 0 ? Math.max(0, Math.min(1, (physics.roadSample?.s || 0) / routeLoader.totalLength)) : 0;
+      if (this.elProgressFill) this.elProgressFill.style.width = `${(prog * 100).toFixed(1)}%`;
+
+      if (this.elGuidance) {
+        if (physics.curbScraping) {
+          this.elGuidance.textContent = '⚠ 左縁石接触注意！';
+          this.elGuidance.className = 'hud-guidance warn';
+        } else {
+          this.elGuidance.textContent = '離合・走行クリアランス検証中（バス停乗降アクション無効）';
+          this.elGuidance.className = 'hud-guidance';
+        }
+      }
+    } else if (stopStatus?.targetStop) {
       const st = stopStatus.targetStop;
       const totalStops = routeLoader.stops.length;
       const banner = formatStopBanner(stopStatus, totalStops);
@@ -169,6 +202,7 @@ export class HUDController {
         this.elStopDist.style.display = banner.distLabel ? '' : 'none';
       }
       if (this.elPassengers) {
+        this.elPassengers.style.display = '';
         this.elPassengers.textContent = `乗客: ${stopStatus.passengersOnBoard ?? 0}名`;
       }
       if (this.elBoardingInfo) {
@@ -198,6 +232,7 @@ export class HUDController {
         }
       }
       if (this.elStopReq) {
+        this.elStopReq.style.display = '';
         this.elStopReq.classList.toggle('active', Boolean(stopStatus.stopRequestActive));
       }
       const prog = routeLoader.totalLength > 0 ? Math.max(0, Math.min(1, (physics.roadSample?.s || 0) / routeLoader.totalLength)) : 0;

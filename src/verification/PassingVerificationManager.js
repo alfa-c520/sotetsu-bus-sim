@@ -738,7 +738,12 @@ export class PassingVerificationManager {
     this.sweepOverlay = new BtoSSweepOverlay(this.egoSpec);
     this.scene.add(this.sweepOverlay.group);
 
+    this.startS = Number.isFinite(options.startS) ? options.startS : null;
     this.lastMeasurement = null;
+  }
+
+  setStartS(startS) {
+    this.startS = Number.isFinite(startS) ? startS : null;
   }
 
   setObstaclesEnabled(enabled) {
@@ -867,7 +872,11 @@ export class PassingVerificationManager {
 
   reset(egoPhysics) {
     if (egoPhysics) {
-      egoPhysics.resetToStop(0);
+      if (Number.isFinite(this.startS) && typeof egoPhysics.resetToS === 'function') {
+        egoPhysics.resetToS(this.startS);
+      } else {
+        egoPhysics.resetToStop(0);
+      }
     }
     this.controller.reset();
     this.sweepOverlay.clearTrail();

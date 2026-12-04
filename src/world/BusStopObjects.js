@@ -971,13 +971,14 @@ export class PassengerTransferAnimator {
 }
 
 export class BusStopObjects {
-  constructor(scene, routeLoader, roadMask = null, filteredSideRoads = null) {
+  constructor(scene, routeLoader, roadMask = null, filteredSideRoads = null, options = {}) {
     this.scene = scene;
     this.route = routeLoader;
     this.roadMask = roadMask || computeUniqueRoadSegmentMask(routeLoader?.waypoints || []);
     this.filteredSideRoads =
       filteredSideRoads ??
       filterOverlappingSideRoads(routeLoader?.raw?.sideRoads || [], routeLoader?.waypoints || []);
+    this.disablePassengers = Boolean(options.disablePassengers);
     this.stopGroups = [];
     this.transferAnimator = new PassengerTransferAnimator(scene, createPassengerMesh);
     this._build();
@@ -1067,7 +1068,7 @@ export class BusStopObjects {
 
       // 待機乗客（ポールの歩道側・後方列に整列、全道路から安全クリアランス確保）
       const passengers = [];
-      const count = stop.isTerminal ? 0 : 2 + (idx % 3);
+      const count = this.disablePassengers || stop.isTerminal ? 0 : 2 + (idx % 3);
       for (let p = 0; p < count; p++) {
         const pax = createPassengerMesh(passengerColors[(idx + p) % passengerColors.length]);
         const backDist = 0.55 + p * 0.65;
@@ -1102,6 +1103,7 @@ export class BusStopObjects {
    * 乗車アニメーション（前扉開時のみ呼び出し）：歩道ポール付近 → 前扉ステップ
    */
   spawnBoardingPassenger(stopIndex, busPoints, physics, onArrive) {
+    if (this.disablePassengers) return;
     const entry = this.stopGroups[stopIndex];
     const consumeWaiting = () => {
       if (!entry) return;
@@ -1124,6 +1126,7 @@ export class BusStopObjects {
    * 降車アニメーション（中扉開時のみ呼び出し）：車内中扉内側 → 歩道外側
    */
   spawnAlightingPassenger(_stopIndex, busPoints, physics, onComplete) {
+    if (this.disablePassengers) return;
     this.transferAnimator.spawnAlightingPassenger(
       busPoints,
       physics.heading,

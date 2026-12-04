@@ -58,7 +58,7 @@ export const ICHIZAWA_WIDTH_PROFILE = [
     rightSidewalkWidth: 1.90,
     curbHeight: 0.15,
     elevation: 46.5,
-    roadName: '市沢町線（市沢町バス停付近）',
+    roadName: '川島岩間線（市沢小学校入口手前）',
     sectionTag: 'approach_start',
   },
   {
@@ -88,7 +88,7 @@ export const ICHIZAWA_WIDTH_PROFILE = [
     rightSidewalkWidth: 1.65,
     curbHeight: 0.15,
     elevation: 44.9,
-    roadName: '市沢小学校前・狭隘区間入口',
+    roadName: '市沢町バス停先・狭隘区間入口',
     sectionTag: 'narrow_entry',
   },
   {
@@ -414,21 +414,31 @@ function buildSideRoadsAndBuildings(wps, baseElev) {
 }
 
 function buildStopsForWaypoints(wps, isInbound) {
+  const totalS = wps[wps.length - 1].s;
   const specs = isInbound
     ? [
         { id: 'ichizawa_kan2_in', name: '環2市沢下町', reading: 'かんにしざわしもちょう', sRatio: 0.06 },
-        { id: 'ichizawa_sho_in', name: '市沢小学校入口', reading: 'いちざわしょうがっこういりぐち', sRatio: 0.70 },
-        { id: 'ichizawacho_in', name: '市沢町', reading: 'いちざわちょう', sRatio: 0.94 },
+        {
+          id: 'ichizawacho_in',
+          name: '市沢町',
+          reading: 'いちざわちょう',
+          targetS: Math.max(0, totalS - 154),
+          referenceGeo: { lat: 35.46268, lon: 139.56055 },
+        },
       ]
     : [
-        { id: 'ichizawacho_out', name: '市沢町', reading: 'いちざわちょう', sRatio: 0.06 },
-        { id: 'ichizawa_sho_out', name: '市沢小学校入口', reading: 'いちざわしょうがっこういりぐち', sRatio: 0.30 },
+        {
+          id: 'ichizawacho_out',
+          name: '市沢町',
+          reading: 'いちざわちょう',
+          targetS: 144,
+          referenceGeo: { lat: 35.46268, lon: 139.56055 },
+        },
         { id: 'ichizawa_kan2_out', name: '環2市沢下町', reading: 'かんにしざわしもちょう', sRatio: 0.94 },
       ];
 
-  const totalS = wps[wps.length - 1].s;
   return specs.map((sp) => {
-    const targetS = sp.sRatio * totalS;
+    const targetS = Number.isFinite(sp.targetS) ? sp.targetS : sp.sRatio * totalS;
     let bestIdx = 0;
     let bestDiff = Infinity;
     for (let i = 0; i < wps.length; i++) {
@@ -442,7 +452,7 @@ function buildStopsForWaypoints(wps, isInbound) {
     const nextWp = wps[Math.min(wps.length - 1, bestIdx + 1)];
     const prevWp = wps[Math.max(0, bestIdx - 1)];
     const heading = Math.atan2(nextWp.x - prevWp.x, nextWp.z - prevWp.z);
-    return {
+    const out = {
       id: sp.id,
       name: sp.name,
       reading: sp.reading,
@@ -457,17 +467,41 @@ function buildStopsForWaypoints(wps, isInbound) {
       roadWidth: wp.width,
       matchedOsm: true,
     };
+    if (sp.referenceGeo) {
+      out.referenceGeo = sp.referenceGeo;
+    }
+    return out;
   });
 }
 
-function buildIntersections(wps) {
-  const targets = [
-    { name: '市沢小学校入口交差点', tag: 'school_junction', sRatio: 0.31 },
-    { name: '環2市沢下町交差点', tag: 'kan2_junction', sRatio: 0.90 },
-  ];
+function buildIntersections(wps, isInbound = false) {
   const totalS = wps[wps.length - 1].s;
+  const targets = isInbound
+    ? [
+        {
+          name: '市沢小学校入口交差点',
+          crossRoadName: '市沢小学校入口交差点',
+          tag: 'school_junction',
+          targetS: Math.max(0, totalS - 136),
+        },
+      ]
+    : [
+        {
+          name: '市沢小学校入口交差点',
+          crossRoadName: '市沢小学校入口交差点',
+          tag: 'school_junction',
+          targetS: 112,
+          referenceGeo: { lat: 35.46250, lon: 139.56025 },
+        },
+        {
+          name: '環2市沢下町交差点',
+          crossRoadName: '環2市沢下町交差点',
+          tag: 'kan2_junction',
+          targetS: 424,
+        },
+      ];
   return targets.map((t, idx) => {
-    const targetS = t.sRatio * totalS;
+    const targetS = Number.isFinite(t.targetS) ? t.targetS : t.sRatio * totalS;
     let bestIdx = 0;
     let bestD = Infinity;
     for (let i = 0; i < wps.length; i++) {
@@ -478,8 +512,10 @@ function buildIntersections(wps) {
       }
     }
     const wp = wps[bestIdx];
-    return {
+    const out = {
       name: t.name,
+      crossRoadName: t.crossRoadName || t.name,
+      tag: t.tag,
       s: wp.s,
       x: wp.x,
       y: wp.y,
@@ -488,6 +524,10 @@ function buildIntersections(wps) {
       hasSignal: true,
       phaseGroup: idx % 2,
     };
+    if (t.referenceGeo) {
+      out.referenceGeo = t.referenceGeo;
+    }
+    return out;
   });
 }
 
@@ -567,6 +607,10 @@ export function createIchizawaVerificationRoutes(options = {}) {
         minWidthS: Number(minWS.toFixed(2)),
       },
       curbHeight: 0.15,
+      startPoints:
+        direction === 'outbound'
+          ? { after_turn: 146, before_signal: 82 }
+          : { default: 28 },
     };
   };
 
@@ -594,7 +638,7 @@ export function createIchizawaVerificationRoutes(options = {}) {
       meta: buildMeta(outboundWps, 'outbound', envOut.buildings.length),
       waypoints: outboundWps,
       stops: buildStopsForWaypoints(outboundWps, false),
-      intersections: buildIntersections(outboundWps),
+      intersections: buildIntersections(outboundWps, false),
       sideRoads: envOut.sideRoads,
       buildings: envOut.buildings,
     },
@@ -602,7 +646,7 @@ export function createIchizawaVerificationRoutes(options = {}) {
       meta: buildMeta(inboundWps, 'inbound', envIn.buildings.length),
       waypoints: inboundWps,
       stops: buildStopsForWaypoints(inboundWps, true),
-      intersections: buildIntersections(inboundWps),
+      intersections: buildIntersections(inboundWps, true),
       sideRoads: envIn.sideRoads,
       buildings: envIn.buildings,
     },

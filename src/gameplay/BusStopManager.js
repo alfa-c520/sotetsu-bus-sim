@@ -43,6 +43,17 @@ export class BusStopManager {
     this.usedLeftWinkerBeforeStop = false;
     this.lastEvaluation = null;
     this.nonServiceMode = false;
+    this.disableStopActions = Boolean(options.disableStopActions);
+    if (this.disableStopActions) {
+      this.boardingState = 'disabled';
+      this.boardingPlanned = 0;
+      this.boardingToSpawn = 0;
+      this.boardingRemaining = 0;
+      this.passengersOnBoard = 0;
+      this.stopRequestActive = false;
+      this.doorWarning = null;
+      this.nonServiceMode = true;
+    }
 
     this.onStateChange = null;
     this.onEvaluation = null;
@@ -187,6 +198,34 @@ export class BusStopManager {
   }
 
   update(dt, physics, winkerState) {
+    if (this.disableStopActions) {
+      return {
+        disabled: true,
+        targetStop: null,
+        prevStop: null,
+        nextAfterTarget: null,
+        distToNextAfterTarget: 0,
+        originStop: null,
+        atOrigin: false,
+        distToStop: Infinity,
+        alongError: 0,
+        stopRequestActive: false,
+        boardingState: 'disabled',
+        passengersOnBoard: 0,
+        totalPassengersCarried: 0,
+        alightingPlanned: 0,
+        alightingRemaining: 0,
+        boardingPlanned: 0,
+        boardingRemaining: 0,
+        doorWarning: null,
+        safeDrivingScore: this.safeDrivingScore,
+        redLightViolations: this.redLightViolations,
+        yellowLightCautions: this.yellowLightCautions,
+        missedStops: 0,
+        nonServiceMode: true,
+      };
+    }
+
     if (this.boardingState === 'route_finished') {
       return this._buildStatus(this.getCurrentTargetStop(), 0, 0);
     }

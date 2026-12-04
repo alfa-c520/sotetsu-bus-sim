@@ -246,7 +246,7 @@ export class RouteLoader {
         curvature: p.curvature ?? 0,
         sectionTag: p.sectionTag || '',
         lanes: p.lanes || 2,
-        roadName: p.roadName || '浜7系統ルート',
+        roadName: p.roadName || '相鉄バスルート',
         highway: p.highway || 'secondary',
         tx: 0,
         tz: 1,

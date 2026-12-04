@@ -802,6 +802,37 @@ html, body {
   border-color: #38bdf8;
 }
 
+.passing-start-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.passing-start-row.dimmed {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.pass-start-btn {
+  flex: 1;
+  min-width: 140px;
+  background: rgba(15, 23, 42, 0.75);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pass-start-btn.selected {
+  background: rgba(16, 185, 129, 0.24);
+  color: #d1fae5;
+  border-color: #10b981;
+}
+
 .btn-passing-mode {
   width: 100%;
   text-align: left;
@@ -1063,6 +1094,12 @@ html, body {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+.pp-start-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
 }
 
 .pp-btn {

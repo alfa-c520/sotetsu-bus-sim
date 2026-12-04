@@ -7,9 +7,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-    <title>相鉄バス 浜7系統 3Dシミュレーター | sotetsu-bus-sim</title>
-    <script type="module" crossorigin src="./assets/index-CPksz2_X.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BBJvQBHT.css">
+    <title>相鉄バス 3Dシミュレーター</title>
+    <script type="module" crossorigin src="./assets/index-DUh9nIfa.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BjSrcc0V.css">
   </head>
   <body>
     <canvas id="sim-canvas"></canvas>
@@ -19,7 +19,7 @@
       <div class="start-card">
         <header class="start-header">
           <div class="brand-badge">SOTETSU BUS 3D SIMULATOR</div>
-          <h1>相鉄バス 横浜営業所路線シミュレーター</h1>
+          <h1>相鉄バス 3Dシミュレーター</h1>
           <p id="start-route-subtitle" class="route-subtitle">横浜駅西口発着 実在8路線（浜7・浜1［西菅田/小机/新横浜］・浜11［上星川/釜台第3］・浜13・浜83）国土地理院標高反映</p>
           <div class="status-row">
             <span id="route-load-status" class="pill-info">路線データ読込中...</span>
@@ -61,6 +61,10 @@
               <button type="button" class="pass-dir-btn selected" data-pass-dir="outbound">下り：市沢町 → 環2市沢下町</button>
               <button type="button" class="pass-dir-btn" data-pass-dir="inbound">上り：環2市沢下町 → 市沢町</button>
             </div>
+          </div>
+          <div id="passing-start-row" class="passing-start-row">
+            <button type="button" class="pass-start-btn selected" data-pass-start="after_turn">開始: 交差点先（市沢町バス停）</button>
+            <button type="button" class="pass-start-btn" data-pass-start="before_signal">開始: 交差点手前（停止線前）</button>
           </div>
           <button type="button" id="btn-start-passing-mode" class="btn-passing-mode">
             <strong>【検証】狭隘区間 離合テスト（市沢町〜環2市沢下町）</strong>
@@ -110,7 +114,7 @@
       <div class="hud-top">
         <div class="hud-panel next-stop-box">
           <div class="next-stop-head">
-            <span id="hud-route-badge" class="badge-route">浜7</span>
+            <span id="hud-route-badge" class="badge-route">相鉄</span>
             <span id="hud-next-stop" class="next-stop-name">1/8 横浜駅西口 ▶ 2/8 岡野町</span>
             <span id="hud-stop-dist" class="stop-dist">始発</span>
             <span id="hud-passengers" class="passenger-badge">乗客: 0名</span>
@@ -163,6 +167,10 @@
                 <button type="button" tabindex="-1" id="btn-pass-pause" class="pp-btn pp-pause-btn">⏸ 一時停止[P]</button>
                 <button type="button" tabindex="-1" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
               </div>
+            </div>
+            <div id="pass-start-panel-row" class="pp-start-grid">
+              <button type="button" tabindex="-1" class="pp-btn active" data-pass-panel-start="after_turn">交差点先(市沢町)</button>
+              <button type="button" tabindex="-1" class="pp-btn" data-pass-panel-start="before_signal">交差点手前(停止線)</button>
             </div>
             <div class="pp-row">
               <button type="button" tabindex="-1" id="btn-pass-topdown" class="pp-btn">真上俯瞰 [T]</button>
