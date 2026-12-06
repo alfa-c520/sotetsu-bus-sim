@@ -197,6 +197,7 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
       halfW,
       sMid,
       isExpressway: Boolean(a.isExpressway || b.isExpressway),
+      isBridge: Boolean(a.isBridge || b.isBridge),
     };
     segInfos[i] = info;
 
@@ -208,14 +209,14 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
 
     let duplicate = false;
 
-    if (!info.isExpressway) {
+    if (!info.isExpressway && !info.isBridge) {
       for (let ox = -1; ox <= 1 && !duplicate; ox++) {
         for (let oz = -1; oz <= 1 && !duplicate; oz++) {
           const bucket = grid.get(`${gx + ox},${gz + oz}`);
           if (!bucket) continue;
           for (const prevIdx of bucket) {
             const prev = segInfos[prevIdx];
-            if (prev.isExpressway) continue;
+            if (prev.isExpressway || prev.isBridge) continue;
             const signedDot = tx * prev.tx + tz * prev.tz;
             const isOpposingPiston = signedDot <= -0.75;
             const reqRouteGap = isOpposingPiston ? Math.min(minRouteGapM, 26.0) : minRouteGapM;
@@ -388,6 +389,12 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
       leftSidewalkMask[i] = 0;
       rightSidewalkMask[i] = 0;
       centerLineMask[i] = 0;
+      continue;
+    }
+    if (a.isBridge || b.isBridge) {
+      leftSidewalkMask[i] = 0;
+      rightSidewalkMask[i] = 0;
+      centerLineMask[i] = 1;
       continue;
     }
     let leftBlocked = false;
@@ -609,6 +616,7 @@ export function buildClampedTerrainData(polylines, sideRoads = [], cellPitch = 6
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
+      if (a.isBridge && b.isBridge) continue;
       segments.push({
         ax: a.x,
         az: a.z,
@@ -769,6 +777,7 @@ export function buildWideTerrainData(polylines, sideRoads = [], cellPitch = 40.0
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
+      if (a.isBridge && b.isBridge) continue;
       segments.push({
         ax: a.x,
         az: a.z,
@@ -1047,6 +1056,7 @@ export class WorldBuilder {
     this._buildMainRoad();
     this._buildSideRoads();
     this._buildExpresswayStructures();
+    this._buildOverpassBridges();
     this._buildIntersections();
     this._buildBuildings();
     this._buildYokohamaDepot();
@@ -1593,6 +1603,152 @@ export class WorldBuilder {
     };
   }
 
+  _buildOverpassBridges() {
+    const pts = this.route.waypoints;
+    if (!pts || pts.length < 2 || !pts.some((p) => p.isBridge)) {
+      this.bridgeStats = null;
+      return;
+    }
+
+    const n = pts.length;
+    const segCount = n - 1;
+    const bridgeMask = new Uint8Array(segCount);
+    let bridgeSegs = 0;
+    for (let i = 0; i < segCount; i++) {
+      if (pts[i].isBridge && pts[i + 1].isBridge) {
+        bridgeMask[i] = 1;
+        bridgeSegs++;
+      }
+    }
+    if (bridgeSegs === 0) {
+      this.bridgeStats = null;
+      return;
+    }
+
+    // 橋上歩道（左右 1.4m）＋縁石立ち上がり
+    const swMat = new THREE.MeshLambertMaterial({ map: createSidewalkTexture() });
+    const leftSw = buildRibbonGeometry(pts, (wp) => -(wp.width * 0.5 + 1.4), (wp) => -wp.width * 0.5 - 0.02, 0.16, 1, 0.2, bridgeMask);
+    const rightSw = buildRibbonGeometry(pts, (wp) => wp.width * 0.5 + 0.02, (wp) => wp.width * 0.5 + 1.4, 0.16, 1, 0.2, bridgeMask);
+    const swParts = [leftSw, rightSw].filter((g) => g.getIndex()?.count > 0);
+    if (swParts.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(swParts), swMat));
+    }
+
+    // 橋上白線（左右外側）
+    const whiteMat = new THREE.MeshBasicMaterial({
+      color: '#eef2f6',
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const edgeParts = [
+      buildRibbonGeometry(pts, (wp) => -(wp.width * 0.5 - 0.24), (wp) => -(wp.width * 0.5 - 0.39), 0.015, 1, 0.1, bridgeMask),
+      buildRibbonGeometry(pts, (wp) => wp.width * 0.5 - 0.39, (wp) => wp.width * 0.5 - 0.24, 0.015, 1, 0.1, bridgeMask),
+    ].filter((g) => g.getIndex()?.count > 0);
+    if (edgeParts.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(edgeParts), whiteMat));
+    }
+
+    // 橋桁側面・下面スラブ＋高欄側壁
+    const concreteMat = new THREE.MeshLambertMaterial({ color: '#94a3b8', side: THREE.DoubleSide });
+    const girderParts = [];
+    const soffit = buildRibbonGeometry(
+      pts,
+      (wp) => -(wp.width * 0.5 + 1.45),
+      (wp) => wp.width * 0.5 + 1.45,
+      -1.15,
+      1,
+      0.1,
+      bridgeMask
+    );
+    if (soffit.getIndex()?.count > 0) girderParts.push(soffit);
+    for (const side of [-1, 1]) {
+      const girderWall = this._buildVerticalBarrierRibbon(
+        pts,
+        (wp) => side * (wp.width * 0.5 + 1.45),
+        -1.15,
+        0.16,
+        bridgeMask
+      );
+      if (girderWall) girderParts.push(girderWall);
+      const parapet = this._buildVerticalBarrierRibbon(
+        pts,
+        (wp) => side * (wp.width * 0.5 + 1.40),
+        0.16,
+        1.25,
+        bridgeMask
+      );
+      if (parapet) girderParts.push(parapet);
+    }
+    if (girderParts.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(girderParts), concreteMat));
+    }
+
+    // 高欄上部鋼製ガードバー
+    const railMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1', side: THREE.DoubleSide });
+    const topRails = [];
+    for (const side of [-1, 1]) {
+      const bar = this._buildVerticalBarrierRibbon(pts, (wp) => side * (wp.width * 0.5 + 1.38), 1.32, 1.48, bridgeMask);
+      if (bar) topRails.push(bar);
+    }
+    if (topRails.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(topRails), railMat));
+    }
+
+    // 橋脚（ピア）：直下の横浜新道車道（isExpressway）に絶対に侵入しない外側位置へ配置
+    const expSegs = [];
+    for (let i = 0; i < segCount; i++) {
+      if (pts[i].isExpressway || pts[i + 1].isExpressway) {
+        expSegs.push({
+          ax: pts[i].x,
+          az: pts[i].z,
+          bx: pts[i + 1].x,
+          bz: pts[i + 1].z,
+          halfW: Math.max(pts[i].width || 8.8, pts[i + 1].width || 8.8) * 0.5,
+        });
+      }
+    }
+    const isClearOfExpressway = (px, pz) => {
+      for (const es of expSegs) {
+        if (pointToSegmentDistSq2D(px, pz, es.ax, es.az, es.bx, es.bz) < (es.halfW + 1.8) ** 2) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const piers = [];
+    const pierGeos = [];
+    const pierMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
+    for (let i = 0; i < n; i += 4) {
+      const wp = pts[i];
+      if (!wp.isBridge) continue;
+      // 橋下面 (wp.y - 1.15) から地下基盤 (-3.0m 付近まで) を支える橋脚柱
+      const topY = wp.y - 1.10;
+      const bottomY = -3.0;
+      const h = Math.max(2.0, topY - bottomY);
+      for (const side of [-1, 1]) {
+        const off = side * (wp.width * 0.5 + 0.6);
+        const px = wp.x + wp.rx * off;
+        const pz = wp.z + wp.rz * off;
+        if (!isClearOfExpressway(px, pz)) continue;
+        const col = new THREE.CylinderGeometry(0.65, 0.78, h, 8);
+        col.translate(px, bottomY + h * 0.5, pz);
+        pierGeos.push(col);
+        piers.push({ x: px, z: pz, s: wp.s, side });
+      }
+    }
+    if (pierGeos.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(pierGeos), pierMat));
+    }
+
+    this.bridgeStats = {
+      bridgeSegs,
+      pierCount: piers.length,
+      piers,
+    };
+  }
+
   _buildVerticalBarrierRibbon(points, offsetFn, yBottom, yTop, segmentMask) {
     const count = points.length;
     const positions = [];
@@ -1904,7 +2060,7 @@ export class WorldBuilder {
     for (let i = 3; i < pts.length - 3; i++) {
       if (!mask.keepVertex[i]) continue;
       const wp = pts[i];
-      if (wp.isExpressway) continue;
+      if (wp.isExpressway || wp.isBridge) continue;
       if (i % lightStride === 0) {
         const side = (i / lightStride) % 2 === 0 ? -1 : 1;
         if (!isStreetLightOverlappingSignal(wp.s, side, this.trafficLights, 12.0)) {

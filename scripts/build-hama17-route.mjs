@@ -1,10 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  smoothAndClampWaypointsElevation,
-  MAX_ROAD_GRADE,
-} from '../src/world/RouteLoader.js';
+import { MAX_ROAD_GRADE } from '../src/world/RouteLoader.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -33,6 +30,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'surface_out',
       isExpressway: false,
       isRamp: false,
+      isBridge: false,
       oneWay: false,
       carriageway: '',
       width: 9.0,
@@ -49,6 +47,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'imai_in_ramp',
       isExpressway: true,
       isRamp: true,
+      isBridge: false,
       oneWay: true,
       carriageway: '',
       width: 6.8,
@@ -65,6 +64,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'exp_outbound',
       isExpressway: true,
       isRamp: false,
+      isBridge: false,
       oneWay: true,
       carriageway: 'outbound',
       width: 8.8,
@@ -81,15 +81,33 @@ function classifyKmlIndex(rawIdx) {
       zone: 'fujitsuka_out_ramp',
       isExpressway: true,
       isRamp: true,
+      isBridge: false,
       oneWay: true,
       carriageway: '',
-      width: 6.8,
+      width: 7.0,
       lanes: 1,
       leftSidewalkWidth: 0,
       rightSidewalkWidth: 0,
       curbHeight: 0.16,
-      roadName: '藤塚IC 流出ランプ',
+      roadName: '新保土ヶ谷IC・藤塚出口ランプ',
       highway: 'motorway_link',
+    };
+  }
+  if (rawIdx >= 332 && rawIdx <= 344) {
+    return {
+      zone: 'hoshikawa_overpass',
+      isExpressway: false,
+      isRamp: false,
+      isBridge: true,
+      oneWay: false,
+      carriageway: '',
+      width: 9.2,
+      lanes: 2,
+      leftSidewalkWidth: 1.4,
+      rightSidewalkWidth: 1.4,
+      curbHeight: 0.16,
+      roadName: '横浜新道横断高架橋（公園橋〜星川ランプ）',
+      highway: 'primary',
     };
   }
   if (rawIdx <= 387) {
@@ -97,6 +115,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'hoshikawa_surface',
       isExpressway: false,
       isRamp: false,
+      isBridge: false,
       oneWay: false,
       carriageway: '',
       width: 9.6,
@@ -113,6 +132,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'hoshikawa_turn_ramp',
       isExpressway: true,
       isRamp: true,
+      isBridge: false,
       oneWay: true,
       carriageway: '',
       width: 7.0,
@@ -129,6 +149,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'exp_inbound',
       isExpressway: true,
       isRamp: false,
+      isBridge: false,
       oneWay: true,
       carriageway: 'inbound',
       width: 8.8,
@@ -145,6 +166,7 @@ function classifyKmlIndex(rawIdx) {
       zone: 'imai_out_ramp',
       isExpressway: true,
       isRamp: true,
+      isBridge: false,
       oneWay: true,
       carriageway: '',
       width: 6.8,
@@ -160,6 +182,7 @@ function classifyKmlIndex(rawIdx) {
     zone: 'surface_in',
     isExpressway: false,
     isRamp: false,
+    isBridge: false,
     oneWay: false,
     carriageway: '',
     width: 9.0,
@@ -172,38 +195,55 @@ function classifyKmlIndex(rawIdx) {
   };
 }
 
-const ELEVATION_ANCHORS_BY_RAW_IDX = [
-  { rawIdx: 0, elev: 32.0 },
-  { rawIdx: 45, elev: 41.0 },
-  { rawIdx: 63, elev: 48.0 },
-  { rawIdx: 85, elev: 53.0 },
-  { rawIdx: 128, elev: 58.0 },
-  { rawIdx: 150, elev: 62.0 },
-  { rawIdx: 185, elev: 60.0 },
-  { rawIdx: 245, elev: 45.0 },
-  { rawIdx: 258, elev: 42.0 },
-  { rawIdx: 321, elev: 35.0 },
-  { rawIdx: 380, elev: 28.0 },
-  { rawIdx: 405, elev: 29.0 },
-  { rawIdx: 415, elev: 44.0 },
-  { rawIdx: 427, elev: 62.0 },
-  { rawIdx: 458, elev: 58.0 },
-  { rawIdx: 479, elev: 53.5 },
-  { rawIdx: 505, elev: 48.0 },
-  { rawIdx: 549, elev: 32.0 },
+/**
+ * 距離 s [m] に基づく実在縦断プロファイル（m・海抜基準）
+ * 1) 東戸塚駅西口ロータリー (s=0..105m): 平坦 32.0m (y=0.0m)
+ * 2) 藤塚分岐 (s~3085m, 36.0m) -> 5.藤塚町ランプ (s~3183m, 37.5m) -> 6.富士見橋 (s~3682m, 50.5m):
+ *    ループ旋回しながら高台へ +14.5m 連続上り勾配（下りなし）
+ * 3) 公園橋->星川ランプ 横浜新道横断高架橋 (isBridge): 直下の新道本線(32.0m)から +7.5m 上空 = 39.5m
+ * 4) 復路終盤(品濃町〜東戸塚ロータリー): 後段で往路路面高さへ厳密スナップし地下落下を完全防止
+ */
+const ELEV_PROFILE_BY_S = [
+  { s: 0, elev: 32.0 },
+  { s: 105, elev: 32.0 },     // 東戸塚ロータリー出口
+  { s: 711, elev: 42.0 },     // 2. 品濃町［側道］
+  { s: 1391, elev: 46.0 },    // 3. 横浜ゴルフ場下［側道］
+  { s: 1495, elev: 45.5 },    // 今井IC流入分岐
+  { s: 1825, elev: 36.5 },    // 横浜新道下り合流
+  { s: 2267, elev: 36.2 },    // 4. 今井町［横浜新道］
+  { s: 3085, elev: 36.0 },    // 藤塚ランプ分岐点（基準 +0m）
+  { s: 3183, elev: 37.5 },    // 5. 藤塚町（新保土ヶ谷IC出口ランプ・登坂開始）
+  { s: 3310, elev: 41.2 },    // 藤塚ループ旋回中腹（連続上り）
+  { s: 3440, elev: 45.4 },    // 藤塚ループ旋回後半（連続上り）
+  { s: 3560, elev: 49.0 },    // 高台合流直前
+  { s: 3682, elev: 50.5 },    // 6. 富士見橋 (+14.5m到達)
+  { s: 4204, elev: 46.5 },    // 7. 栗の沢
+  { s: 4372, elev: 44.0 },    // 8. 公園橋
+  { s: 4520, elev: 39.5 },    // 横断高架橋 始点（新道+7.5m上空）
+  { s: 4645, elev: 39.5 },    // 横断高架橋 終点（新道+7.5m上空）
+  { s: 5155, elev: 28.0 },    // 9. 星川ランプ
+  { s: 5485, elev: 28.5 },    // 星川折り返し流入
+  { s: 5900, elev: 32.0 },    // 横浜新道上り（高架橋直下区間開始）
+  { s: 6030, elev: 32.0 },    // 横浜新道上り（高架橋直下区間終了）
+  { s: 7447, elev: 36.0 },    // 10. 藤塚町（上り）
+  { s: 8453, elev: 36.0 },    // 11. 今井町［横浜新道］
+  { s: 8505, elev: 36.2 },    // 今井IC流出開始
+  { s: 8740, elev: 46.0 },    // 今井IC流出完了（側道合流）
+  { s: 10200, elev: 32.0 },
 ];
 
-function sampleElevationByRawIdx(rawIdx) {
-  const arr = ELEVATION_ANCHORS_BY_RAW_IDX;
-  if (rawIdx <= arr[0].rawIdx) return arr[0].elev;
+function sampleElevationByS(s) {
+  const arr = ELEV_PROFILE_BY_S;
+  if (s <= arr[0].s) return arr[0].elev;
   const last = arr[arr.length - 1];
-  if (rawIdx >= last.rawIdx) return last.elev;
+  if (s >= last.s) return last.elev;
   for (let i = 0; i < arr.length - 1; i++) {
     const a = arr[i];
     const b = arr[i + 1];
-    if (rawIdx >= a.rawIdx && rawIdx <= b.rawIdx) {
-      const t = (rawIdx - a.rawIdx) / Math.max(1, b.rawIdx - a.rawIdx);
-      const st = t * t * (3 - 2 * t);
+    if (s >= a.s && s <= b.s) {
+      const t = (s - a.s) / Math.max(1e-5, b.s - a.s);
+      // 区間境界の自然な連続性のため Smoothstep（ただし平坦・単調増加区間は線形寄りにして反転しない）
+      const st = a.elev === b.elev ? t : 0.65 * t + 0.35 * (t * t * (3 - 2 * t));
       return a.elev + (b.elev - a.elev) * st;
     }
   }
@@ -215,7 +255,7 @@ const STOP_SPECS = [
   { id: 'hama17_02_shinanocho_out', name: '品濃町［側道］', reading: 'しなのちょう', lat: 35.43614, lon: 139.55517, minRaw: 55, maxRaw: 70, isBusBay: false },
   { id: 'hama17_03_golfjo_out', name: '横浜ゴルフ場下［側道］', reading: 'よこはまごるふじょうした', lat: 35.44132, lon: 139.55877, minRaw: 80, maxRaw: 90, isBusBay: false },
   { id: 'hama17_04_imaicho_out', name: '今井町［横浜新道］', reading: 'いまいちょう', lat: 35.44608, lon: 139.56531, minRaw: 138, maxRaw: 147, isBusBay: true },
-  { id: 'hama17_05_fujitsuka_out', name: '藤塚町', reading: 'ふじつかちょう', lat: 35.44919, lon: 139.56795, minRaw: 148, maxRaw: 162, isBusBay: true },
+  { id: 'hama17_05_fujitsuka_out', name: '藤塚町', reading: 'ふじつかちょう', lat: 35.45175, lon: 139.57205, minRaw: 185, maxRaw: 192, isBusBay: true },
   { id: 'hama17_06_fujimibashi', name: '富士見橋', reading: 'ふじみばし', lat: 35.45255, lon: 139.57463, minRaw: 250, maxRaw: 270, isBusBay: false },
   { id: 'hama17_07_kurinosawa', name: '栗の沢', reading: 'くりのさわ', lat: 35.45419, lon: 139.57954, minRaw: 300, maxRaw: 318, isBusBay: false },
   { id: 'hama17_08_koenbashi', name: '公園橋', reading: 'こうえんばし', lat: 35.45521, lon: 139.58091, minRaw: 319, maxRaw: 335, isBusBay: false },
@@ -285,7 +325,6 @@ function resamplePolyline(rawPts, spacingM = 4.0) {
       z: a.z + (b.z - a.z) * t,
       rawIdxFloat,
       rawIdx: rawIdxNearest,
-      elevation: sampleElevationByRawIdx(rawIdxFloat),
       busBayExtraLeft: 0,
       ...meta,
     });
@@ -294,7 +333,6 @@ function resamplePolyline(rawPts, spacingM = 4.0) {
 }
 
 function smoothSharpCorners(pts, anchorIndices = new Set(), passes = 4) {
-  // 角度の急なコーナー周辺だけ軽微に丸めて道路端折れ(ribbonFold)を防ぐ
   for (let pass = 0; pass < passes; pass++) {
     const n = pts.length;
     const isSharp = new Uint8Array(n);
@@ -327,7 +365,6 @@ function smoothSharpCorners(pts, anchorIndices = new Set(), passes = 4) {
 }
 
 function separateDualCarriageway(pts, minCenterDistM = 11.4) {
-  // 横浜新道の上り・下り本線が 11.4m 未満に接近する区間は、それぞれ左外側（中央分離帯の反対側）へ滑らかに押し広げる
   computeNormalsAndFolds(pts);
   const outIdx = [];
   const inIdx = [];
@@ -342,7 +379,6 @@ function separateDualCarriageway(pts, minCenterDistM = 11.4) {
 
   const computeRequiredShift = (idx, oppIndices) => {
     const p = pts[idx];
-    // 11. 今井町［横浜新道］付近 (35.4432, 139.5612) は実在指定座標を維持
     if (Math.hypot(p.x - target11.x, p.z - target11.z) < 40) return 0;
     let minDist = Infinity;
     for (const j of oppIndices) {
@@ -357,7 +393,6 @@ function separateDualCarriageway(pts, minCenterDistM = 11.4) {
   for (const i of outIdx) shifts[i] = computeRequiredShift(i, inIdx);
   for (const j of inIdx) shifts[j] = computeRequiredShift(j, outIdx);
 
-  // シフト量を前後10ポイントで平滑化して段差や屈曲を防ぐ
   for (let pass = 0; pass < 8; pass++) {
     const next = new Float64Array(shifts);
     for (let i = 1; i < pts.length - 1; i++) {
@@ -370,7 +405,6 @@ function separateDualCarriageway(pts, minCenterDistM = 11.4) {
     shifts.set(next);
   }
 
-  // 左外側方向 (-rx, -rz) へオフセット
   for (let i = 0; i < pts.length; i++) {
     if (shifts[i] > 1e-4) {
       pts[i].x -= pts[i].rx * shifts[i];
@@ -379,9 +413,108 @@ function separateDualCarriageway(pts, minCenterDistM = 11.4) {
   }
 }
 
-function buildSideRoadsAndBuildings(wps, baseElev) {
+function enforceGradeClampAndSnapReturn(pts, baseElevation) {
+  const n = pts.length;
+  // 1) まず往路〜横浜新道上り〜今井IC流出までの標高を距離sプロファイルで設定
+  for (let i = 0; i < n; i++) {
+    pts[i].elevation = sampleElevationByS(pts[i].s);
+    pts[i].y = pts[i].elevation - baseElevation;
+  }
+
+  // 2) 復路側道(surface_in)は往路側道(surface_out)の最寄り路面Yへ厳密スナップし、
+  //    東戸塚駅西口ロータリー終端(s >= totalLen - 65m)は 0.0m 平坦へ着地させる
+  const totalLen = pts[n - 1].s;
+  const outSurfacePts = pts.filter((p) => p.zone === 'surface_out');
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    if (p.zone !== 'surface_in') continue;
+    if (p.s >= totalLen - 65.0) {
+      p.y = 0.0;
+      p.elevation = baseElevation;
+      continue;
+    }
+    let bestY = p.y;
+    let bestD = Infinity;
+    for (const q of outSurfacePts) {
+      const d = Math.hypot(p.x - q.x, p.z - q.z);
+      if (d < bestD) {
+        bestD = d;
+        bestY = q.y;
+      }
+    }
+    if (bestD < 15.0) {
+      p.y = bestY;
+      p.elevation = baseElevation + bestY;
+    }
+  }
+
+  // 3) 高架橋区間(isBridge)・ロータリー平坦端(y===0)を固定したまま、隣接勾配 <= 7.8% にクランプ＆微平滑
+  const pinned = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    if (p.isBridge || p.s <= 105 || p.s >= totalLen - 60) {
+      pinned[i] = 1;
+    }
+    if (p.zone === 'exp_inbound' && p.s >= 5900 && p.s <= 6030) {
+      p.y = 0.0;
+      p.elevation = baseElevation;
+      pinned[i] = 1;
+    }
+  }
+
+  // ローパス微平滑（固定区間以外）
+  const smoothBuf = new Float64Array(n);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < n; i++) smoothBuf[i] = pts[i].y;
+    for (let i = 2; i < n - 2; i++) {
+      if (pinned[i]) continue;
+      // 藤塚ループ登坂中(3085..3682)は単調上昇を維持するため過度な平均化を抑える
+      const inFujitsukaClimb = pts[i].s >= 3085 && pts[i].s <= 3682;
+      if (inFujitsukaClimb) {
+        pts[i].y = Math.max(
+          pts[i - 1].y,
+          0.25 * smoothBuf[i - 1] + 0.5 * smoothBuf[i] + 0.25 * smoothBuf[i + 1]
+        );
+      } else {
+        pts[i].y =
+          0.15 * smoothBuf[i - 2] +
+          0.2 * smoothBuf[i - 1] +
+          0.3 * smoothBuf[i] +
+          0.2 * smoothBuf[i + 1] +
+          0.15 * smoothBuf[i + 2];
+      }
+    }
+  }
+
+  // 前後双方向最大勾配クランプ (<= 7.8% < 8.0%)
+  const safeGrade = Math.min(0.078, MAX_ROAD_GRADE - 0.002);
+  for (let iter = 0; iter < 6; iter++) {
+    for (let i = 1; i < n; i++) {
+      if (pinned[i]) continue;
+      const ds = Math.max(0.5, pts[i].s - pts[i - 1].s);
+      const maxDelta = ds * safeGrade;
+      const delta = pts[i].y - pts[i - 1].y;
+      if (delta > maxDelta) pts[i].y = pts[i - 1].y + maxDelta;
+      else if (delta < -maxDelta) pts[i].y = pts[i - 1].y - maxDelta;
+    }
+    for (let i = n - 2; i >= 0; i--) {
+      if (pinned[i]) continue;
+      const ds = Math.max(0.5, pts[i + 1].s - pts[i].s);
+      const maxDelta = ds * safeGrade;
+      const delta = pts[i].y - pts[i + 1].y;
+      if (delta > maxDelta) pts[i].y = pts[i + 1].y + maxDelta;
+      else if (delta < -maxDelta) pts[i].y = pts[i + 1].y - maxDelta;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    pts[i].y = Number(pts[i].y.toFixed(3));
+    pts[i].elevation = Number((baseElevation + pts[i].y).toFixed(2));
+  }
+}
+
+function buildSideRoadsAndBuildings(wps) {
   const sideRoads = [];
-  // 東戸塚駅西口周辺接続・国道16号/環2接続の視覚用側道（横浜新道本線とは交差・重複しない区間のみ）
   const totsukaStart = wps[0];
   sideRoads.push({
     name: '東戸塚駅西口駅前通り',
@@ -394,14 +527,14 @@ function buildSideRoadsAndBuildings(wps, baseElev) {
     ],
   });
 
-  // 一般道・側道沿いのみ建物を生成（横浜新道本線・ランプ区間には一般店舗ビルを配置しない）
   const expresswayPts = wps.filter((w) => w.isExpressway);
+  const bridgePts = wps.filter((w) => w.isBridge);
   const buildings = [];
   const seen = [];
 
   for (let i = 8; i < wps.length - 8; i += 6) {
     const wp = wps[i];
-    if (wp.isExpressway || wp.busBayExtraLeft > 0) continue;
+    if (wp.isExpressway || wp.isBridge || wp.busBayExtraLeft > 0) continue;
 
     for (const side of [-1, 1]) {
       const bW = 11.0 + ((i * 7 + (side > 0 ? 3 : 1)) % 5) * 2.2;
@@ -410,8 +543,8 @@ function buildSideRoadsAndBuildings(wps, baseElev) {
       const bx = wp.x + wp.rx * side * distOut;
       const bz = wp.z + wp.rz * side * distOut;
 
-      // 横浜新道本線・ランプ付近 (35m以内) や他の全道路線分 (18m以内) は除外
       if (expresswayPts.some((ep) => Math.hypot(ep.x - bx, ep.z - bz) < 34.0)) continue;
+      if (bridgePts.some((bp) => Math.hypot(bp.x - bx, bp.z - bz) < 20.0)) continue;
 
       let nearRoad = false;
       for (let k = 0; k < wps.length; k += 2) {
@@ -459,8 +592,7 @@ async function main() {
     })
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
 
-  // 1.0m 未満の極短重複点を間引き（ただし KML 重要点は維持）
-  const preserveRaw = new Set([0, 89, 132, 181, 247, 387, 409, 458, 459, 479, rawCoords.length - 1]);
+  const preserveRaw = new Set([0, 89, 132, 181, 188, 189, 247, 332, 344, 387, 409, 458, 459, 479, rawCoords.length - 1]);
   const deduped = [];
   for (const pt of rawCoords) {
     if (
@@ -472,23 +604,22 @@ async function main() {
     }
   }
 
-  // 約 4.0m 間隔で均等リサンプリング
   const pts = resamplePolyline(deduped, 4.0);
-
-  // 横浜新道 上り/下り分離（別車線化）
   separateDualCarriageway(pts, 11.4);
 
-  // 角部の折れ防止平滑化（ただし11. 今井町の座標付近は保護）
   const anchor11XZ = latLonToXZ(35.44320, 139.56120);
+  const anchor5XZ = latLonToXZ(35.45175, 139.57205);
   const protectedIndices = new Set();
   for (let i = 0; i < pts.length; i++) {
-    if (Math.hypot(pts[i].x - anchor11XZ.x, pts[i].z - anchor11XZ.z) < 12) {
+    if (
+      Math.hypot(pts[i].x - anchor11XZ.x, pts[i].z - anchor11XZ.z) < 12 ||
+      Math.hypot(pts[i].x - anchor5XZ.x, pts[i].z - anchor5XZ.z) < 12
+    ) {
       protectedIndices.add(i);
     }
   }
   smoothSharpCorners(pts, protectedIndices, 6);
 
-  // 距離 s と標高フィルタ適用
   let totalS = 0;
   for (let i = 0; i < pts.length; i++) {
     if (i > 0) totalS += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
@@ -496,20 +627,8 @@ async function main() {
   }
 
   const baseElevation = 32.0;
-  for (const p of pts) {
-    p.y = p.elevation - baseElevation;
-  }
-  const filteredYs = smoothAndClampWaypointsElevation(pts, {
-    maxGrade: MAX_ROAD_GRADE,
-    windowSize: 7,
-    clampOnly: false,
-  });
-  for (let i = 0; i < pts.length; i++) {
-    pts[i].y = Number(filteredYs[i].toFixed(3));
-    pts[i].elevation = Number((baseElevation + pts[i].y).toFixed(2));
-  }
+  enforceGradeClampAndSnapReturn(pts, baseElevation);
 
-  // 全14停留所を順方向かつ担当rawIdxウィンドウ内で投影
   computeNormalsAndFolds(pts);
   let lastStopWpIdx = 0;
   const stops = [];
@@ -537,7 +656,6 @@ async function main() {
     const { lat, lon } = xzToLatLon(wp.x, wp.z);
 
     if (spec.isBusBay) {
-      // 横浜新道上バスベイ：左側 +3.5m × 全長45m（流入テーパー15m + 停車帯15m + 流出テーパー15m）
       const centerS = wp.s;
       const entryStartS = centerS - 22.5;
       const pocketStartS = centerS - 7.5;
@@ -589,7 +707,6 @@ async function main() {
     });
   }
 
-  // 最終勾配・折れチェック
   const finalFolds = computeNormalsAndFolds(pts);
   let maxGrade = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -601,12 +718,11 @@ async function main() {
     if (Math.abs(g) > maxGrade) maxGrade = Math.abs(g);
   }
 
-  // 信号機は一般道・側道のみに配置（横浜新道本線 isExpressway 上には一切配置しない）
   const rawSignalTargets = [
     { rawIdx: 42, crossRoadName: '品濃町交差点' },
     { rawIdx: 76, crossRoadName: '品濃坂下交差点' },
     { rawIdx: 278, crossRoadName: '富士見橋東交差点' },
-    { rawIdx: 348, crossRoadName: '保土ケ谷公園入口交差点' },
+    { rawIdx: 356, crossRoadName: '保土ケ谷公園入口交差点' },
     { rawIdx: 492, crossRoadName: '川上町側道交差点' },
     { rawIdx: 522, crossRoadName: '東戸塚駅前西口入口' },
   ];
@@ -622,7 +738,7 @@ async function main() {
         }
       }
       const w = pts[bestIdx];
-      if (w.isExpressway) return null;
+      if (w.isExpressway || w.isBridge) return null;
       return {
         s: Number(w.s.toFixed(2)),
         x: Number(w.x.toFixed(2)),
@@ -635,7 +751,7 @@ async function main() {
     })
     .filter(Boolean);
 
-  const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts, baseElevation);
+  const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts);
 
   const waypointsOut = pts.map((p) => {
     const obj = {
@@ -651,8 +767,8 @@ async function main() {
       curbHeight: p.curbHeight,
       roadName: p.roadName,
       highway: p.highway,
-      isBridge: false,
-      layer: 0,
+      isBridge: Boolean(p.isBridge),
+      layer: p.isBridge ? 1 : 0,
     };
     if (p.isExpressway) obj.isExpressway = true;
     if (p.isRamp) obj.isRamp = true;
@@ -700,11 +816,11 @@ async function main() {
 
   await fs.writeFile(OUTPUT_PATH, JSON.stringify(output, null, 2), 'utf-8');
   console.log(
-    `Generated ${OUTPUT_PATH}: totalLen=${output.meta.totalLength}m, wps=${waypointsOut.length}, stops=${stops.length}, busBays=${busBays.length}, signals=${intersections.length}, buildings=${buildings.length}, folds=${finalFolds}, maxGrade=${output.meta.maxGradePct}%`
+    `Generated ${OUTPUT_PATH}: totalLen=${output.meta.totalLength}m, wps=${waypointsOut.length}, stops=${stops.length}, busBays=${busBays.length}, folds=${finalFolds}, maxGrade=${output.meta.maxGradePct}%`
   );
   stops.forEach((st, idx) => {
     console.log(
-      `  Stop ${String(idx + 1).padStart(2)}: ${st.name} (s=${st.s}m, bay=${Boolean(st.isBusBay)}, lat=${st.lat}, lon=${st.lon})`
+      `  Stop ${String(idx + 1).padStart(2)}: ${st.name} (s=${st.s}m, y=${st.y}m, bay=${Boolean(st.isBusBay)}, lat=${st.lat}, lon=${st.lon})`
     );
   });
 }

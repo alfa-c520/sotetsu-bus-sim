@@ -343,6 +343,10 @@ class SotetsuBusSimApp {
     const mirrorFrameSkip = this.mirrorHalfRate || quality === 'low' ? 2 : 1;
     const cameraCtrl = new CameraController(renderer, scene, busModel, spec, quality, {
       mirrorFrameSkip,
+      initialTopDown: isPassingMode,
+      orthoHeightM: 32.0,
+      orthoPitchDeg: 80.0,
+      orthoZoom: 15.0,
     });
 
     const passingManager =
@@ -668,6 +672,7 @@ class SotetsuBusSimApp {
             passingManager.setStartS(passingStartS);
             passingManager.reset(physics);
             signalManager.resetTracking();
+            cameraCtrl.resetToOverhead();
             syncPassingPanelState();
           },
           sig
@@ -680,6 +685,7 @@ class SotetsuBusSimApp {
           stepper.reset();
           passingManager.reset(physics);
           signalManager.resetTracking();
+          cameraCtrl.resetToOverhead();
           syncPassingPanelState();
         },
         sig

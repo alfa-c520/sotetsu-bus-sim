@@ -6,7 +6,7 @@ export const CAMERA_LABELS = {
   chase: '後方追跡',
   curb: '左側面(正着)',
   bumper: 'フロント',
-  ortho: '真上俯瞰(平行)',
+  ortho: '俯瞰視点(トップダウン)',
 };
 export const ORTHO_ZOOM_MIN = 4.5;
 export const ORTHO_ZOOM_MAX = 70.0;
@@ -40,7 +40,10 @@ export class CameraController {
         ? window.innerWidth / Math.max(1, window.innerHeight)
         : 16 / 9;
     this.mainCamera = new THREE.PerspectiveCamera(62, aspect, 0.12, 1600);
-    this.orthoZoom = 16.0;
+    this.defaultOrthoZoom = Number.isFinite(options.orthoZoom) ? options.orthoZoom : 15.0;
+    this.orthoZoom = this.defaultOrthoZoom;
+    this.orthoHeightM = Number.isFinite(options.orthoHeightM) ? options.orthoHeightM : 32.0;
+    this.orthoPitchDeg = Number.isFinite(options.orthoPitchDeg) ? options.orthoPitchDeg : 80.0;
     this.orthoAspect = aspect;
     this.orthoCamera = new THREE.OrthographicCamera(
       -this.orthoZoom * aspect,
@@ -51,11 +54,12 @@ export class CameraController {
       400
     );
     this.orthoCamera.up.set(0, 0, -1);
-    this.topDownActive = false;
+    this.topDownActive = Boolean(options.initialTopDown);
     this.orthoFollow = true;
     this.orthoTargetX = 0;
     this.orthoTargetY = 0;
     this.orthoTargetZ = 0;
+    this._orthoHeading = 0;
 
     // モバイル/low画質でもミラーは無効化せず、描画距離(far)とフレーム間引きで負荷を調整する
     this.mirrorsEnabled = true;
@@ -130,6 +134,13 @@ export class CameraController {
     return this.topDownActive;
   }
 
+  resetToOverhead() {
+    this.topDownActive = true;
+    this.orthoFollow = true;
+    this.setOrthoZoom(this.defaultOrthoZoom);
+    return true;
+  }
+
   setOrthoFollow(follow) {
     this.orthoFollow = Boolean(follow);
     return this.orthoFollow;
@@ -155,8 +166,13 @@ export class CameraController {
       this.orthoFollow = false;
     }
     const worldPerPx = (this.orthoZoom * 2) / Math.max(1, viewportHeight);
-    this.orthoTargetX -= dxPx * worldPerPx;
-    this.orthoTargetZ -= dyPx * worldPerPx;
+    const h = this._orthoHeading || 0;
+    const fwdX = Math.sin(h);
+    const fwdZ = Math.cos(h);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    this.orthoTargetX -= (rightX * dxPx - fwdX * dyPx) * worldPerPx;
+    this.orthoTargetZ -= (rightZ * dxPx - fwdZ * dyPx) * worldPerPx;
   }
 
   _syncOrthoFrustum() {
@@ -214,11 +230,23 @@ export class CameraController {
       if (this.orthoFollow) {
         const bodyCenter = toWorld(0, 0, dim.wheelbase * 0.5);
         this.orthoTargetX = bodyCenter.x;
-        this.orthoTargetY = physics.y;
+        this.orthoTargetY = baseY;
         this.orthoTargetZ = bodyCenter.z;
+        this._orthoHeading = physics.heading || 0;
       }
-      this.orthoCamera.position.set(this.orthoTargetX, this.orthoTargetY + 120, this.orthoTargetZ);
-      this.orthoCamera.up.set(0, 0, -1);
+      const h = Math.max(20, this.orthoHeightM ?? 32.0);
+      const pitchDeg = Math.max(60, Math.min(89.5, this.orthoPitchDeg ?? 80.0));
+      const pitchRad = (pitchDeg * Math.PI) / 180;
+      const backDist = h / Math.tan(pitchRad);
+      const oh = this._orthoHeading || 0;
+      const fwdX = Math.sin(oh);
+      const fwdZ = Math.cos(oh);
+      this.orthoCamera.position.set(
+        this.orthoTargetX - fwdX * backDist,
+        this.orthoTargetY + h,
+        this.orthoTargetZ - fwdZ * backDist
+      );
+      this.orthoCamera.up.set(fwdX, 0, fwdZ);
       this.orthoCamera.lookAt(this.orthoTargetX, this.orthoTargetY, this.orthoTargetZ);
       this._syncOrthoFrustum();
       return;
