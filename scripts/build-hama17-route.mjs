@@ -267,6 +267,63 @@ const STOP_SPECS = [
   { id: 'hama17_14_higashitotsuka_end', name: '東戸塚駅西口', reading: 'ひがしとつかえきにしぐち', lat: 35.43081, lon: 139.55588, minRaw: 542, maxRaw: 549, isBusBay: false },
 ];
 
+// 実在する6箇所の信号付き交差点のみを配置（往復通過する4箇所は往路・復路両方向エントリ、片道2箇所は単方向エントリ）
+const REAL_SIGNAL_SPECS = [
+  {
+    groupId: 1,
+    crossRoadName: '東戸塚駅西口ロータリー出入口交差点',
+    lat: 35.43091,
+    lon: 139.55533,
+    skipAutoCrosswalk: true,
+    passes: [
+      { direction: 'outbound', minRaw: 0, maxRaw: 40 },
+      { direction: 'inbound', minRaw: 510, maxRaw: 560 },
+    ],
+  },
+  {
+    groupId: 2,
+    crossRoadName: '戸塚消防署東戸塚出張所前交差点（LINKS東戸塚西側）',
+    lat: 35.43192,
+    lon: 139.55527,
+    passes: [
+      { direction: 'outbound', minRaw: 10, maxRaw: 65 },
+      { direction: 'inbound', minRaw: 495, maxRaw: 545 },
+    ],
+  },
+  {
+    groupId: 3,
+    crossRoadName: '品濃橋交差点',
+    lat: 35.43625,
+    lon: 139.55521,
+    passes: [
+      { direction: 'outbound', minRaw: 40, maxRaw: 105 },
+      { direction: 'inbound', minRaw: 465, maxRaw: 525 },
+    ],
+  },
+  {
+    groupId: 4,
+    crossRoadName: '国際ゴルフ橋南側交差点（今井IC側道合流部）',
+    passes: [
+      { direction: 'outbound', lat: 35.44360, lon: 139.56010, minRaw: 80, maxRaw: 155 },
+      { direction: 'inbound', lat: 35.44188, lon: 139.55961, minRaw: 425, maxRaw: 495 },
+    ],
+  },
+  {
+    groupId: 5,
+    crossRoadName: '藤塚インター交差点（川島岩間線交差部）',
+    lat: 35.45343,
+    lon: 139.57604,
+    passes: [{ direction: 'outbound', minRaw: 220, maxRaw: 310 }],
+  },
+  {
+    groupId: 6,
+    crossRoadName: '横浜新道星川入口交差点（星川IC・星川ランプ折り返し部）',
+    lat: 35.46027,
+    lon: 139.58822,
+    passes: [{ direction: 'outbound', minRaw: 320, maxRaw: 392 }],
+  },
+];
+
 function computeNormalsAndFolds(wps) {
   const n = wps.length;
   for (let i = 0; i < n; i++) {
@@ -297,12 +354,406 @@ function computeNormalsAndFolds(wps) {
   return folds;
 }
 
-function resamplePolyline(rawPts, spacingM = 4.0) {
-  const cum = [0];
-  for (let i = 1; i < rawPts.length; i++) {
-    cum.push(cum[i - 1] + Math.hypot(rawPts[i].x - rawPts[i - 1].x, rawPts[i].z - rawPts[i - 1].z));
+function pointToLineDist2D(p, a, b) {
+  const vx = b.x - a.x;
+  const vz = b.z - a.z;
+  const l2 = vx * vx + vz * vz;
+  if (l2 < 1e-8) return Math.hypot(p.x - a.x, p.z - a.z);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.z - a.z) * vz) / l2));
+  const px = a.x + vx * t;
+  const pz = a.z + vz * t;
+  return Math.hypot(p.x - px, p.z - pz);
+}
+
+/**
+ * 1) バスベイ開始・終了点 (±22.5m) を KML 生座標上へ明示挿入し、
+ *    ゾーン境界・バス停・信号・バスベイ端点・実交差点角を保護アンカーとしてマーキングする
+ */
+function prepareAnchoredKmlCoords(rawCoords) {
+  const n = rawCoords.length;
+  const rawS = new Float64Array(n);
+  for (let i = 1; i < n; i++) {
+    rawS[i] = rawS[i - 1] + Math.hypot(rawCoords[i].x - rawCoords[i - 1].x, rawCoords[i].z - rawCoords[i - 1].z);
   }
-  const total = cum[cum.length - 1];
+
+  const protectedFlags = new Uint8Array(n);
+  const preserveBoundaries = [0, 89, 131, 132, 181, 188, 189, 247, 332, 344, 387, 408, 409, 458, 459, 479, n - 1];
+  for (const idx of preserveBoundaries) {
+    if (idx >= 0 && idx < n) protectedFlags[idx] = 1;
+  }
+
+  // 全14バス停最寄り点保護＆バスベイ開始・終了点座標の抽出
+  const baySpecs = [];
+  for (const spec of STOP_SPECS) {
+    const tXZ = latLonToXZ(spec.lat, spec.lon);
+    let bestIdx = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (rawCoords[i].rawIdx < spec.minRaw - 2 || rawCoords[i].rawIdx > spec.maxRaw + 2) continue;
+      const d = Math.hypot(rawCoords[i].x - tXZ.x, rawCoords[i].z - tXZ.z);
+      if (d < bestD) {
+        bestD = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      protectedFlags[bestIdx] = 1;
+      if (spec.isBusBay) {
+        const cS = rawS[bestIdx];
+        baySpecs.push({
+          bayId: spec.id,
+          centerS: cS,
+          startS: Math.max(0.5, cS - 22.5),
+          endS: Math.min(rawS[n - 1] - 0.5, cS + 22.5),
+          centerIdx: bestIdx,
+        });
+      }
+    }
+  }
+
+  // 実在6信号交差点（全10方向パス）最寄り点保護
+  for (const spec of REAL_SIGNAL_SPECS) {
+    for (const pass of spec.passes) {
+      const tXZ = latLonToXZ(pass.lat ?? spec.lat, pass.lon ?? spec.lon);
+      let bestIdx = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (rawCoords[i].rawIdx < pass.minRaw || rawCoords[i].rawIdx > pass.maxRaw) continue;
+        const d = Math.hypot(rawCoords[i].x - tXZ.x, rawCoords[i].z - tXZ.z);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) protectedFlags[bestIdx] = 1;
+    }
+  }
+
+  // 実際の大きな曲がり角・交差点角（前後12m弦同士の角度 >= 38deg の極大点）を保護
+  const chordDeg = new Float64Array(n);
+  for (let i = 1; i < n - 1; i++) {
+    let iPrev = i - 1;
+    while (iPrev > 0 && rawS[i] - rawS[iPrev] < 12.0) iPrev--;
+    let iNext = i + 1;
+    while (iNext < n - 1 && rawS[iNext] - rawS[i] < 12.0) iNext++;
+    const ax = rawCoords[i].x - rawCoords[iPrev].x;
+    const az = rawCoords[i].z - rawCoords[iPrev].z;
+    const bx = rawCoords[iNext].x - rawCoords[i].x;
+    const bz = rawCoords[iNext].z - rawCoords[i].z;
+    const la = Math.hypot(ax, az);
+    const lb = Math.hypot(bx, bz);
+    if (la > 1.0 && lb > 1.0) {
+      const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
+      chordDeg[i] = (Math.acos(dot) * 180) / Math.PI;
+    }
+  }
+  for (let i = 2; i < n - 2; i++) {
+    if (chordDeg[i] >= 38.0 && chordDeg[i] >= chordDeg[i - 1] && chordDeg[i] >= chordDeg[i + 1]) {
+      protectedFlags[i] = 1;
+    }
+  }
+
+  const sampleRawAtS = (targetS) => {
+    for (let i = 0; i < n - 1; i++) {
+      if (targetS >= rawS[i] && targetS <= rawS[i + 1]) {
+        const span = Math.max(1e-6, rawS[i + 1] - rawS[i]);
+        const t = (targetS - rawS[i]) / span;
+        const rawIdxFloat = rawCoords[i].rawIdx + (rawCoords[i + 1].rawIdx - rawCoords[i].rawIdx) * t;
+        return {
+          rawIdx: Math.round(rawIdxFloat),
+          rawIdxFloat,
+          x: rawCoords[i].x + (rawCoords[i + 1].x - rawCoords[i].x) * t,
+          z: rawCoords[i].z + (rawCoords[i + 1].z - rawCoords[i].z) * t,
+          rawS: targetS,
+          isProtected: true,
+        };
+      }
+    }
+    return null;
+  };
+
+  // 全頂点をベース配列に入れ、バスベイ開始・終了点を挿入
+  const combined = rawCoords.map((p, i) => ({
+    rawIdx: p.rawIdx,
+    rawIdxFloat: p.rawIdx,
+    x: p.x,
+    z: p.z,
+    rawS: rawS[i],
+    isProtected: Boolean(protectedFlags[i]),
+    isCorner: chordDeg[i] >= 38.0,
+    bayBoundaryId: null,
+    bayRole: null,
+  }));
+
+  for (const bay of baySpecs) {
+    combined[bay.centerIdx].bayCenterId = bay.bayId;
+    const pStart = sampleRawAtS(bay.startS);
+    if (pStart) {
+      pStart.bayBoundaryId = bay.bayId;
+      pStart.bayRole = 'start';
+      combined.push(pStart);
+    }
+    const pEnd = sampleRawAtS(bay.endS);
+    if (pEnd) {
+      pEnd.bayBoundaryId = bay.bayId;
+      pEnd.bayRole = 'end';
+      combined.push(pEnd);
+    }
+  }
+
+  combined.sort((a, b) => a.rawS - b.rawS);
+
+  // 同じ rawS (< 0.4m) で重複した点は保護優先で統合
+  const merged = [];
+  for (const pt of combined) {
+    const prev = merged[merged.length - 1];
+    if (prev && Math.hypot(pt.x - prev.x, pt.z - prev.z) < 0.4) {
+      if (pt.isProtected) {
+        prev.isProtected = true;
+        if (pt.bayBoundaryId) {
+          prev.bayBoundaryId = pt.bayBoundaryId;
+          prev.bayRole = pt.bayRole;
+        }
+        if (pt.bayCenterId) prev.bayCenterId = pt.bayCenterId;
+      }
+      continue;
+    }
+    merged.push(pt);
+  }
+  return merged;
+}
+
+/**
+ * 2) 距離ベースの間引き: 保護点は保持し、隣接距離 minDistM (8.0m) 未満の冗長中間点を間引く
+ */
+function thinByDistance(pts, minDistM = 8.0) {
+  if (pts.length <= 2) return [...pts];
+  const nextProtectedDist = new Float64Array(pts.length);
+  let lastProtIdx = pts.length - 1;
+  for (let i = pts.length - 1; i >= 0; i--) {
+    if (pts[i].isProtected) lastProtIdx = i;
+    nextProtectedDist[i] = Math.hypot(pts[lastProtIdx].x - pts[i].x, pts[lastProtIdx].z - pts[i].z);
+  }
+
+  const kept = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const pt = pts[i];
+    if (pt.isProtected) {
+      kept.push(pt);
+      continue;
+    }
+    const prev = kept[kept.length - 1];
+    const distFromPrev = Math.hypot(pt.x - prev.x, pt.z - prev.z);
+    if (distFromPrev < minDistM) continue;
+    // 次の保護点が 4.0m 未満に迫っている中間点は、保護点直前の1.1m丸め段差防止のためスキップ
+    if (nextProtectedDist[i] < 4.0) continue;
+    kept.push(pt);
+  }
+  kept.push(pts[pts.length - 1]);
+  return kept;
+}
+
+function douglasPeuckerSubRange(pts, startIdx, endIdx, epsilon, keepMask) {
+  if (endIdx - startIdx <= 1) return;
+  let maxDist = -1;
+  let maxIdx = -1;
+  const a = pts[startIdx];
+  const b = pts[endIdx];
+  for (let i = startIdx + 1; i < endIdx; i++) {
+    const d = pointToLineDist2D(pts[i], a, b);
+    if (d > maxDist) {
+      maxDist = d;
+      maxIdx = i;
+    }
+  }
+  if (maxDist > epsilon && maxIdx > startIdx) {
+    keepMask[maxIdx] = 1;
+    douglasPeuckerSubRange(pts, startIdx, maxIdx, epsilon, keepMask);
+    douglasPeuckerSubRange(pts, maxIdx, endIdx, epsilon, keepMask);
+  }
+}
+
+/**
+ * 3) アンカー保護付き Douglas-Peucker (許容誤差 0.8m) + バスベイ停車帯直線性・テンション付与
+ */
+function simplifyDouglasPeuckerAnchored(pts, epsilon = 0.8) {
+  const n = pts.length;
+  if (n <= 2) return pts.map((p) => ({ ...p, tension: 0 }));
+  const keepMask = new Uint8Array(n);
+  const anchorIndices = [];
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || i === n - 1 || pts[i].isProtected) {
+      keepMask[i] = 1;
+      anchorIndices.push(i);
+    }
+  }
+  for (let k = 0; k < anchorIndices.length - 1; k++) {
+    douglasPeuckerSubRange(pts, anchorIndices[k], anchorIndices[k + 1], epsilon, keepMask);
+  }
+
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    if (keepMask[i]) out.push({ ...pts[i], tension: 0, inBusBay: false });
+  }
+
+  // バスベイ区間 [start..end] の内部制御点を直線弦上へ整列＆高テンション (0.95) を設定してオーバーシュートを完全防止
+  const bayStarts = new Map();
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].bayBoundaryId && out[i].bayRole === 'start') {
+      bayStarts.set(out[i].bayBoundaryId, i);
+    } else if (out[i].bayBoundaryId && out[i].bayRole === 'end' && bayStarts.has(out[i].bayBoundaryId)) {
+      const sIdx = bayStarts.get(out[i].bayBoundaryId);
+      const eIdx = i;
+      const a = out[sIdx];
+      const b = out[eIdx];
+      const vx = b.x - a.x;
+      const vz = b.z - a.z;
+      const len2 = Math.max(1e-6, vx * vx + vz * vz);
+      for (let k = sIdx; k <= eIdx; k++) {
+        out[k].tension = 0.95;
+        out[k].inBusBay = true;
+        if (k > sIdx && k < eIdx) {
+          const dLine = pointToLineDist2D(out[k], a, b);
+          if (dLine < 2.0) {
+            const t = Math.max(0.05, Math.min(0.95, ((out[k].x - a.x) * vx + (out[k].z - a.z) * vz) / len2));
+            out[k].x = a.x + vx * t;
+            out[k].z = a.z + vz * t;
+          }
+        }
+      }
+      if (sIdx - 1 >= 0) out[sIdx - 1].tension = Math.max(out[sIdx - 1].tension, 0.35);
+      if (eIdx + 1 < out.length) out[eIdx + 1].tension = Math.max(out[eIdx + 1].tension, 0.35);
+    }
+  }
+  return out;
+}
+
+/**
+ * 4) テンション付き求心 Catmull-Rom スプライン補間＆約3.5m等間隔再サンプリング
+ */
+function resampleCatmullRom(controlPts, spacingM = 3.5) {
+  const m = controlPts.length;
+  if (m < 2) return [];
+
+  const dt = new Float64Array(Math.max(1, m - 1));
+  const segLen = new Float64Array(Math.max(1, m - 1));
+  for (let i = 0; i < m - 1; i++) {
+    const d = Math.hypot(controlPts[i + 1].x - controlPts[i].x, controlPts[i + 1].z - controlPts[i].z);
+    segLen[i] = Math.max(0.25, d);
+    dt[i] = Math.sqrt(Math.max(0.5, d)); // 求心 Catmull-Rom (alpha = 0.5)
+  }
+
+  // 各制御点の速度ベクトル m_i (t微分) と前後角度
+  const mx = new Float64Array(m);
+  const mz = new Float64Array(m);
+  const cornerScale = new Float64Array(m).fill(1.0);
+
+  mx[0] = (controlPts[1].x - controlPts[0].x) / dt[0];
+  mz[0] = (controlPts[1].z - controlPts[0].z) / dt[0];
+  mx[m - 1] = (controlPts[m - 1].x - controlPts[m - 2].x) / dt[m - 2];
+  mz[m - 1] = (controlPts[m - 1].z - controlPts[m - 2].z) / dt[m - 2];
+
+  for (let i = 1; i < m - 1; i++) {
+    const dtPrev = dt[i - 1];
+    const dtNext = dt[i];
+    const dtSum = dtPrev + dtNext;
+    mx[i] =
+      (controlPts[i].x - controlPts[i - 1].x) / dtPrev -
+      (controlPts[i + 1].x - controlPts[i - 1].x) / dtSum +
+      (controlPts[i + 1].x - controlPts[i].x) / dtNext;
+    mz[i] =
+      (controlPts[i].z - controlPts[i - 1].z) / dtPrev -
+      (controlPts[i + 1].z - controlPts[i - 1].z) / dtSum +
+      (controlPts[i + 1].z - controlPts[i].z) / dtNext;
+
+    const ax = controlPts[i].x - controlPts[i - 1].x;
+    const az = controlPts[i].z - controlPts[i - 1].z;
+    const bx = controlPts[i + 1].x - controlPts[i].x;
+    const bz = controlPts[i + 1].z - controlPts[i].z;
+    const la = Math.hypot(ax, az);
+    const lb = Math.hypot(bx, bz);
+    if (la > 1e-4 && lb > 1e-4) {
+      const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
+      const deg = (Math.acos(dot) * 180) / Math.PI;
+      if (deg > 42) {
+        cornerScale[i] = Math.max(0.35, 1.0 - (deg - 42) / 90);
+      }
+    }
+  }
+
+  // セグメントを高密度展開（約 0.25m 刻み）
+  const dense = [];
+  for (let i = 0; i < m - 1; i++) {
+    const p0 = controlPts[i];
+    const p1 = controlPts[i + 1];
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const len = segLen[i];
+    const tau = Math.max(p0.tension || 0, p1.tension || 0);
+
+    let t0x = mx[i] * dt[i] * cornerScale[i];
+    let t0z = mz[i] * dt[i] * cornerScale[i];
+    let t1x = mx[i + 1] * dt[i] * cornerScale[i + 1];
+    let t1z = mz[i + 1] * dt[i] * cornerScale[i + 1];
+
+    // 接線長の上限クランプ（オーバーシュート・自己交差防止）
+    const maxTanLen = len * 1.08;
+    const l0 = Math.hypot(t0x, t0z);
+    if (l0 > maxTanLen) {
+      t0x *= maxTanLen / l0;
+      t0z *= maxTanLen / l0;
+    }
+    const l1 = Math.hypot(t1x, t1z);
+    if (l1 > maxTanLen) {
+      t1x *= maxTanLen / l1;
+      t1z *= maxTanLen / l1;
+    }
+
+    // テンションによる直線方向へのブレンド（tau=0.95 のバスベイ区間は完全直線的）
+    t0x = (1 - tau) * t0x + tau * dx;
+    t0z = (1 - tau) * t0z + tau * dz;
+    t1x = (1 - tau) * t1x + tau * dx;
+    t1z = (1 - tau) * t1z + tau * dz;
+
+    // 長大セグメントでの横方向（弦法線方向）オーバーシュート膨らみ制限
+    const ux = dx / len;
+    const uz = dz / len;
+    const nx = -uz;
+    const nz = ux;
+    const maxPerp = Math.min(len * 0.22, 6.0);
+    const clampPerp = (tx, tz) => {
+      const par = tx * ux + tz * uz;
+      const perp = tx * nx + tz * nz;
+      if (Math.abs(perp) <= maxPerp) return [tx, tz];
+      const cp = Math.sign(perp) * maxPerp;
+      return [ux * par + nx * cp, uz * par + nz * cp];
+    };
+    [t0x, t0z] = clampPerp(t0x, t0z);
+    [t1x, t1z] = clampPerp(t1x, t1z);
+
+    const subSteps = Math.max(4, Math.ceil(len / 0.25));
+    const startK = i === 0 ? 0 : 1;
+    for (let k = startK; k <= subSteps; k++) {
+      const u = k / subSteps;
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1;
+      const h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2;
+      const h11 = u3 - u2;
+      const x = h00 * p0.x + h10 * t0x + h01 * p1.x + h11 * t1x;
+      const z = h00 * p0.z + h10 * t0z + h01 * p1.z + h11 * t1z;
+      const rawIdxFloat = p0.rawIdxFloat + (p1.rawIdxFloat - p0.rawIdxFloat) * u;
+      dense.push({ x, z, rawIdxFloat });
+    }
+  }
+
+  // 累積弧長に沿って等間隔 spacingM (3.5m) で再サンプリング
+  const cum = new Float64Array(dense.length);
+  for (let i = 1; i < dense.length; i++) {
+    cum[i] = cum[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z);
+  }
+  const total = cum[dense.length - 1];
   const count = Math.max(10, Math.round(total / spacingM));
   const out = [];
   let cursor = 0;
@@ -312,11 +763,11 @@ function resamplePolyline(rawPts, spacingM = 4.0) {
     while (cursor < cum.length - 2 && cum[cursor + 1] < targetS) {
       cursor++;
     }
-    const a = rawPts[cursor];
-    const b = rawPts[cursor + 1];
-    const segLen = Math.max(1e-6, cum[cursor + 1] - cum[cursor]);
-    const t = Math.max(0, Math.min(1, (targetS - cum[cursor]) / segLen));
-    const rawIdxFloat = a.rawIdx + (b.rawIdx - a.rawIdx) * t;
+    const a = dense[cursor];
+    const b = dense[cursor + 1];
+    const sSpan = Math.max(1e-6, cum[cursor + 1] - cum[cursor]);
+    const t = Math.max(0, Math.min(1, (targetS - cum[cursor]) / sSpan));
+    const rawIdxFloat = a.rawIdxFloat + (b.rawIdxFloat - a.rawIdxFloat) * t;
     const rawIdxNearest = Math.round(rawIdxFloat);
     const meta = classifyKmlIndex(rawIdxNearest);
 
@@ -330,6 +781,32 @@ function resamplePolyline(rawPts, spacingM = 4.0) {
     });
   }
   return out;
+}
+
+function measureZigzagMetrics(pts) {
+  let signFlips15 = 0;
+  let signFlips30 = 0;
+  let maxStepDeg = 0;
+  let prevDeg = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const ax = pts[i].x - pts[i - 1].x;
+    const az = pts[i].z - pts[i - 1].z;
+    const bx = pts[i + 1].x - pts[i].x;
+    const bz = pts[i + 1].z - pts[i].z;
+    const la = Math.hypot(ax, az);
+    const lb = Math.hypot(bx, bz);
+    if (la < 1e-4 || lb < 1e-4) continue;
+    const cross = (ax * bz - az * bx) / (la * lb);
+    const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
+    const deg = (Math.atan2(cross, dot) * 180) / Math.PI;
+    maxStepDeg = Math.max(maxStepDeg, Math.abs(deg));
+    if (i > 1) {
+      if (deg * prevDeg < 0 && Math.abs(deg) > 1.5 && Math.abs(prevDeg) > 1.5) signFlips15++;
+      if (deg * prevDeg < 0 && Math.abs(deg) > 3.0 && Math.abs(prevDeg) > 3.0) signFlips30++;
+    }
+    prevDeg = deg;
+  }
+  return { signFlips15, signFlips30, maxStepDeg: Number(maxStepDeg.toFixed(2)) };
 }
 
 function smoothSharpCorners(pts, anchorIndices = new Set(), passes = 4) {
@@ -364,7 +841,7 @@ function smoothSharpCorners(pts, anchorIndices = new Set(), passes = 4) {
   }
 }
 
-function separateDualCarriageway(pts, minCenterDistM = 11.4) {
+function separateDualCarriageway(pts, minCenterDistM = 11.8) {
   computeNormalsAndFolds(pts);
   const outIdx = [];
   const inIdx = [];
@@ -387,7 +864,7 @@ function separateDualCarriageway(pts, minCenterDistM = 11.4) {
       if (d < minDist) minDist = d;
     }
     if (minDist >= minCenterDistM) return 0;
-    return Math.min(3.5, (minCenterDistM - minDist) * 0.55);
+    return Math.min(4.5, (minCenterDistM - minDist) * 0.58);
   };
 
   for (const i of outIdx) shifts[i] = computeRequiredShift(i, inIdx);
@@ -400,7 +877,7 @@ function separateDualCarriageway(pts, minCenterDistM = 11.4) {
         next[i] = 0;
         continue;
       }
-      next[i] = Math.max(shifts[i] * 0.5, 0.25 * shifts[i - 1] + 0.5 * shifts[i] + 0.25 * shifts[i + 1]);
+      next[i] = Math.max(shifts[i] * 0.85, 0.25 * shifts[i - 1] + 0.5 * shifts[i] + 0.25 * shifts[i + 1]);
     }
     shifts.set(next);
   }
@@ -448,14 +925,22 @@ function enforceGradeClampAndSnapReturn(pts, baseElevation) {
     }
   }
 
-  // 3) 高架橋区間(isBridge)・ロータリー平坦端(y===0)を固定したまま、隣接勾配 <= 7.8% にクランプ＆微平滑
+  // 3) 高架橋区間(isBridge)・直下の横浜新道・ロータリー平坦端(y===0)を固定したまま、隣接勾配 <= 7.8% にクランプ＆微平滑
+  const bridgeCoords = pts.filter((p) => p.isBridge).map((p) => ({ x: p.x, z: p.z }));
   const pinned = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const p = pts[i];
-    if (p.isBridge || p.s <= 105 || p.s >= totalLen - 60) {
+    if (p.isBridge) {
+      p.y = 7.5;
+      p.elevation = baseElevation + 7.5;
+      pinned[i] = 1;
+    } else if (p.s <= 105 || p.s >= totalLen - 60) {
       pinned[i] = 1;
     }
-    if (p.zone === 'exp_inbound' && p.s >= 5900 && p.s <= 6030) {
+    if (
+      p.zone === 'exp_inbound' &&
+      bridgeCoords.some((bc) => Math.hypot(bc.x - p.x, bc.z - p.z) <= 28.0)
+    ) {
       p.y = 0.0;
       p.elevation = baseElevation;
       pinned[i] = 1;
@@ -468,8 +953,8 @@ function enforceGradeClampAndSnapReturn(pts, baseElevation) {
     for (let i = 0; i < n; i++) smoothBuf[i] = pts[i].y;
     for (let i = 2; i < n - 2; i++) {
       if (pinned[i]) continue;
-      // 藤塚ループ登坂中(3085..3682)は単調上昇を維持するため過度な平均化を抑える
-      const inFujitsukaClimb = pts[i].s >= 3085 && pts[i].s <= 3682;
+      // 藤塚ループ登坂中(5.藤塚町〜6.富士見橋)は単調上昇を維持するため過度な平均化を抑える
+      const inFujitsukaClimb = (pts[i].rawIdx >= 187 && pts[i].rawIdx <= 262) || (pts[i].s >= 3050 && pts[i].s <= 3700);
       if (inFujitsukaClimb) {
         pts[i].y = Math.max(
           pts[i - 1].y,
@@ -661,33 +1146,28 @@ async function main() {
     })
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
 
-  const preserveRaw = new Set([0, 89, 132, 181, 188, 189, 247, 332, 344, 387, 409, 458, 459, 479, rawCoords.length - 1]);
-  const deduped = [];
-  for (const pt of rawCoords) {
-    if (
-      deduped.length === 0 ||
-      preserveRaw.has(pt.rawIdx) ||
-      Math.hypot(pt.x - deduped[deduped.length - 1].x, pt.z - deduped[deduped.length - 1].z) >= 1.0
-    ) {
-      deduped.push(pt);
-    }
-  }
+  const anchoredRaw = prepareAnchoredKmlCoords(rawCoords);
+  const thinnedPts = thinByDistance(anchoredRaw, 8.0);
+  const dpControlPts = simplifyDouglasPeuckerAnchored(thinnedPts, 0.8);
+  const SPLINE_SPACING_M = 3.5;
+  const pts = resampleCatmullRom(dpControlPts, SPLINE_SPACING_M);
+  separateDualCarriageway(pts, 11.8);
 
-  const pts = resamplePolyline(deduped, 4.0);
-  separateDualCarriageway(pts, 11.4);
-
-  const anchor11XZ = latLonToXZ(35.44320, 139.56120);
-  const anchor5XZ = latLonToXZ(35.45175, 139.57205);
-  const protectedIndices = new Set();
-  for (let i = 0; i < pts.length; i++) {
-    if (
-      Math.hypot(pts[i].x - anchor11XZ.x, pts[i].z - anchor11XZ.z) < 12 ||
-      Math.hypot(pts[i].x - anchor5XZ.x, pts[i].z - anchor5XZ.z) < 12
-    ) {
-      protectedIndices.add(i);
+  // スプライン後のリボン折り返しがある場合のみ局所的コーナー平滑を実行（通常は0回）
+  if (computeNormalsAndFolds(pts) > 0) {
+    const anchor11XZ = latLonToXZ(35.44320, 139.56120);
+    const anchor5XZ = latLonToXZ(35.45175, 139.57205);
+    const protectedIndices = new Set();
+    for (let i = 0; i < pts.length; i++) {
+      if (
+        Math.hypot(pts[i].x - anchor11XZ.x, pts[i].z - anchor11XZ.z) < 24 ||
+        Math.hypot(pts[i].x - anchor5XZ.x, pts[i].z - anchor5XZ.z) < 24
+      ) {
+        protectedIndices.add(i);
+      }
     }
+    smoothSharpCorners(pts, protectedIndices, 3);
   }
-  smoothSharpCorners(pts, protectedIndices, 6);
 
   let totalS = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -800,63 +1280,6 @@ async function main() {
     },
   ];
 
-  // 実在する6箇所の信号付き交差点のみを配置（往復通過する4箇所は往路・復路両方向エントリ、片道2箇所は単方向エントリ）
-  const REAL_SIGNAL_SPECS = [
-    {
-      groupId: 1,
-      crossRoadName: '東戸塚駅西口ロータリー出入口交差点',
-      lat: 35.43091,
-      lon: 139.55533,
-      skipAutoCrosswalk: true,
-      passes: [
-        { direction: 'outbound', minRaw: 0, maxRaw: 40 },
-        { direction: 'inbound', minRaw: 510, maxRaw: 560 },
-      ],
-    },
-    {
-      groupId: 2,
-      crossRoadName: '戸塚消防署東戸塚出張所前交差点（LINKS東戸塚西側）',
-      lat: 35.43192,
-      lon: 139.55527,
-      passes: [
-        { direction: 'outbound', minRaw: 10, maxRaw: 65 },
-        { direction: 'inbound', minRaw: 495, maxRaw: 545 },
-      ],
-    },
-    {
-      groupId: 3,
-      crossRoadName: '品濃橋交差点',
-      lat: 35.43625,
-      lon: 139.55521,
-      passes: [
-        { direction: 'outbound', minRaw: 40, maxRaw: 105 },
-        { direction: 'inbound', minRaw: 465, maxRaw: 525 },
-      ],
-    },
-    {
-      groupId: 4,
-      crossRoadName: '国際ゴルフ橋南側交差点（今井IC側道合流部）',
-      passes: [
-        { direction: 'outbound', lat: 35.44360, lon: 139.56010, minRaw: 80, maxRaw: 155 },
-        { direction: 'inbound', lat: 35.44188, lon: 139.55961, minRaw: 425, maxRaw: 495 },
-      ],
-    },
-    {
-      groupId: 5,
-      crossRoadName: '藤塚インター交差点（川島岩間線交差部）',
-      lat: 35.45343,
-      lon: 139.57604,
-      passes: [{ direction: 'outbound', minRaw: 220, maxRaw: 310 }],
-    },
-    {
-      groupId: 6,
-      crossRoadName: '横浜新道星川入口交差点（星川IC・星川ランプ折り返し部）',
-      lat: 35.46027,
-      lon: 139.58822,
-      passes: [{ direction: 'outbound', minRaw: 320, maxRaw: 392 }],
-    },
-  ];
-
   const intersections = [];
   for (const spec of REAL_SIGNAL_SPECS) {
     for (const pass of spec.passes) {
@@ -902,17 +1325,36 @@ async function main() {
   }
   intersections.sort((a, b) => a.s - b.s);
 
-  // 東戸塚駅西口ロータリー出入口T字交差点の直角3本横断歩道（①北側・②南西側・③東側）
+  // 東戸塚駅西口ロータリー出入口T字交差点の直角3本横断歩道（①北側・②南西側・③東側：空間検索で動的決定）
   const normalizeDir = (dx, dz) => {
     const l = Math.hypot(dx, dz) || 1;
     return { tx: dx / l, tz: dz / l };
   };
+  const findNearestWpToTargetDist = (minS, maxS, predFn, targetDistFromPlaza) => {
+    let best = null;
+    let bestScore = Infinity;
+    for (const w of pts) {
+      if (w.s < minS || w.s > maxS) continue;
+      if (predFn && !predFn(w)) continue;
+      const d = Math.hypot(w.x - rotaryExitXZ.x, w.z - rotaryExitXZ.z);
+      const score = Math.abs(d - targetDistFromPlaza);
+      if (score < bestScore) {
+        bestScore = score;
+        best = w;
+      }
+    }
+    return best;
+  };
+  const totalRouteS = pts[pts.length - 1].s;
   const customCrosswalks = [];
-  if (pts.length > 40) {
+  const wNorthOut = findNearestWpToTargetDist(95, 160, (w) => w.z < rotaryExitXZ.z - 8, 15.5);
+  const wNorthIn = findNearestWpToTargetDist(totalRouteS - 100, totalRouteS - 35, (w) => w.z < rotaryExitXZ.z - 8, 15.5);
+  const wEastOut = findNearestWpToTargetDist(60, 100, (w) => w.x > rotaryExitXZ.x + 5, 13.5);
+  const wEastIn = findNearestWpToTargetDist(totalRouteS - 65, totalRouteS - 20, (w) => w.x > rotaryExitXZ.x + 5, 13.5);
+
+  if (wNorthOut && wNorthIn && wEastOut && wEastIn) {
     // ① 北側（消防署方面）
-    const wNorthOut = pts[29];
-    const wNorthIn = pts[pts.length - 16];
-    const northAxis = normalizeDir(pts[32].x - pts[28].x, pts[32].z - pts[28].z);
+    const northAxis = normalizeDir(wNorthOut.tx - wNorthIn.tx, wNorthOut.tz - wNorthIn.tz);
     customCrosswalks.push({
       name: '東戸塚駅西口T字_北側（消防署方面）',
       x: Number(((wNorthOut.x + wNorthIn.x) * 0.5).toFixed(2)),
@@ -940,8 +1382,6 @@ async function main() {
     });
 
     // ③ 東側（ロータリー出入口側）
-    const wEastOut = pts[22];
-    const wEastIn = pts[pts.length - 11];
     const eastAxis = normalizeDir(-wEastOut.tx + wEastIn.tx, -wEastOut.tz + wEastIn.tz);
     customCrosswalks.push({
       name: '東戸塚駅西口T字_東側（ロータリー出入口）',
@@ -954,6 +1394,8 @@ async function main() {
       width: 15.0,
       length: 3.6,
     });
+  } else {
+    throw new Error('Failed to locate T-junction arms dynamically for East Totsuka customCrosswalks');
   }
 
   const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts, plazaZones, rotaryExitXZ);
@@ -983,6 +1425,7 @@ async function main() {
     return obj;
   });
 
+  const zigzagMetrics = measureZigzagMetrics(pts);
   const minElev = Math.min(...pts.map((p) => p.elevation));
   const maxElev = Math.max(...pts.map((p) => p.elevation));
 
@@ -1006,6 +1449,13 @@ async function main() {
       customCrosswalkCount: customCrosswalks.length,
       plazaZoneCount: plazaZones.length,
       busBayCount: busBays.length,
+      kmlRawCount: rawCoords.length,
+      thinnedCount: thinnedPts.length,
+      dpControlCount: dpControlPts.length,
+      splineSpacingM: SPLINE_SPACING_M,
+      zigzagSignFlips15: zigzagMetrics.signFlips15,
+      zigzagSignFlips30: zigzagMetrics.signFlips30,
+      maxStepDeg: zigzagMetrics.maxStepDeg,
       generatedAt: new Date().toISOString(),
       elevationFiltered: true,
       maxAllowedGrade: MAX_ROAD_GRADE,
@@ -1025,7 +1475,7 @@ async function main() {
 
   await fs.writeFile(OUTPUT_PATH, JSON.stringify(output, null, 2), 'utf-8');
   console.log(
-    `Generated ${OUTPUT_PATH}: totalLen=${output.meta.totalLength}m, wps=${waypointsOut.length}, stops=${stops.length}, signals=${intersections.length}, busBays=${busBays.length}, folds=${finalFolds}, maxGrade=${output.meta.maxGradePct}%`
+    `Generated ${OUTPUT_PATH}: totalLen=${output.meta.totalLength}m, raw=${rawCoords.length}->thin=${thinnedPts.length}->dp=${dpControlPts.length}->spline=${waypointsOut.length}, zigzag(>1.5/${'>'}3deg)=${zigzagMetrics.signFlips15}/${zigzagMetrics.signFlips30}, folds=${finalFolds}, maxGrade=${output.meta.maxGradePct}%`
   );
   intersections.forEach((sig) => {
     console.log(
