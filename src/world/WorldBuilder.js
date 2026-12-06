@@ -185,7 +185,19 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
     const halfW = (a.width || 10.0) * 0.5;
     const sMid = ((a.s || 0) + (b.s || 0)) * 0.5;
 
-    const info = { ax: a.x, az: a.z, bx: b.x, bz: b.z, mx, mz, tx, tz, halfW, sMid };
+    const info = {
+      ax: a.x,
+      az: a.z,
+      bx: b.x,
+      bz: b.z,
+      mx,
+      mz,
+      tx,
+      tz,
+      halfW,
+      sMid,
+      isExpressway: Boolean(a.isExpressway || b.isExpressway),
+    };
     segInfos[i] = info;
 
     const gx = Math.floor(mx / cellSize);
@@ -196,23 +208,26 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
 
     let duplicate = false;
 
-    for (let ox = -1; ox <= 1 && !duplicate; ox++) {
-      for (let oz = -1; oz <= 1 && !duplicate; oz++) {
-        const bucket = grid.get(`${gx + ox},${gz + oz}`);
-        if (!bucket) continue;
-        for (const prevIdx of bucket) {
-          const prev = segInfos[prevIdx];
-          const signedDot = tx * prev.tx + tz * prev.tz;
-          const isOpposingPiston = signedDot <= -0.75;
-          const reqRouteGap = isOpposingPiston ? Math.min(minRouteGapM, 26.0) : minRouteGapM;
-          if (Math.abs(sMid - prev.sMid) < reqRouteGap) continue;
-          const absDot = Math.abs(signedDot);
-          if (absDot < parallelDotMin) continue;
-          const reqDist = isOpposingPiston ? Math.max(overlapDistM, 11.5) : overlapDistM;
-          const dSq = pointToSegmentDistSq2D(mx, mz, prev.ax, prev.az, prev.bx, prev.bz);
-          if (dSq <= reqDist * reqDist) {
-            duplicate = true;
-            break;
+    if (!info.isExpressway) {
+      for (let ox = -1; ox <= 1 && !duplicate; ox++) {
+        for (let oz = -1; oz <= 1 && !duplicate; oz++) {
+          const bucket = grid.get(`${gx + ox},${gz + oz}`);
+          if (!bucket) continue;
+          for (const prevIdx of bucket) {
+            const prev = segInfos[prevIdx];
+            if (prev.isExpressway) continue;
+            const signedDot = tx * prev.tx + tz * prev.tz;
+            const isOpposingPiston = signedDot <= -0.75;
+            const reqRouteGap = isOpposingPiston ? Math.min(minRouteGapM, 26.0) : minRouteGapM;
+            if (Math.abs(sMid - prev.sMid) < reqRouteGap) continue;
+            const absDot = Math.abs(signedDot);
+            if (absDot < parallelDotMin) continue;
+            const reqDist = isOpposingPiston ? Math.max(overlapDistM, 11.5) : overlapDistM;
+            const dSq = pointToSegmentDistSq2D(mx, mz, prev.ax, prev.az, prev.bx, prev.bz);
+            if (dSq <= reqDist * reqDist) {
+              duplicate = true;
+              break;
+            }
           }
         }
       }
@@ -369,6 +384,12 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
     if (!keepSegment[i]) continue;
     const a = waypoints[i];
     const b = waypoints[i + 1];
+    if (a.isExpressway || b.isExpressway) {
+      leftSidewalkMask[i] = 0;
+      rightSidewalkMask[i] = 0;
+      centerLineMask[i] = 0;
+      continue;
+    }
     let leftBlocked = false;
     let rightBlocked = false;
     let centerBlocked = false;
@@ -1025,6 +1046,7 @@ export class WorldBuilder {
     this._buildTerrainBase();
     this._buildMainRoad();
     this._buildSideRoads();
+    this._buildExpresswayStructures();
     this._buildIntersections();
     this._buildBuildings();
     this._buildYokohamaDepot();
@@ -1135,7 +1157,7 @@ export class WorldBuilder {
     });
     const roadGeo = buildRibbonGeometry(
       pts,
-      (wp) => -wp.width * 0.5,
+      (wp) => -(wp.width * 0.5 + (wp.busBayExtraLeft || 0)),
       (wp) => wp.width * 0.5,
       0.0,
       1,
@@ -1340,6 +1362,265 @@ export class WorldBuilder {
     }
   }
 
+  _buildExpresswayStructures() {
+    const pts = this.route.waypoints;
+    if (!pts || pts.length < 2 || !pts.some((p) => p.isExpressway)) {
+      this.expresswayStats = null;
+      return;
+    }
+
+    const n = pts.length;
+    const segCount = n - 1;
+    const busBays = this.route.raw?.busBays || [];
+
+    const isInBayPlatform = (sVal) =>
+      busBays.some((b) => sVal >= b.pocketStartS - 3.0 && sVal <= b.pocketEndS + 3.0);
+
+    const expMask = new Uint8Array(segCount);
+    const mainlineMask = new Uint8Array(segCount);
+    const laneDashMask = new Uint8Array(segCount);
+    const bayPlatformMask = new Uint8Array(segCount);
+    const bayThroatMask = new Uint8Array(segCount);
+
+    let expSegs = 0;
+    let mainlineSegs = 0;
+    let bayPlatformSegs = 0;
+
+    for (let i = 0; i < segCount; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const exp = Boolean(a.isExpressway && b.isExpressway);
+      if (!exp) continue;
+      expMask[i] = 1;
+      expSegs++;
+
+      const isMain = !a.isRamp && !b.isRamp;
+      if (isMain) {
+        mainlineMask[i] = 1;
+        mainlineSegs++;
+      }
+
+      const midS = ((a.s || 0) + (b.s || 0)) * 0.5;
+      if (isMain && a.oneWay && Math.floor(midS / 6.0) % 2 === 0) {
+        laneDashMask[i] = 1;
+      }
+
+      if ((a.busBayExtraLeft || 0) > 0.1 || (b.busBayExtraLeft || 0) > 0.1) {
+        if (Math.floor(midS / 3.0) % 2 === 0) {
+          bayThroatMask[i] = 1;
+        }
+      }
+
+      if (isInBayPlatform(a.s) || isInBayPlatform(b.s) || isInBayPlatform(midS)) {
+        bayPlatformMask[i] = 1;
+        bayPlatformSegs++;
+      }
+    }
+
+    // 1) 横浜新道 白線（左右外側実線＋車線境界破線＋バスベイ開口部破線）
+    const whiteLineMat = new THREE.MeshBasicMaterial({
+      color: '#f8fafc',
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const lineGeos = [];
+    const pushLineGeo = (geo) => {
+      if (geo.getIndex()?.count > 0) lineGeos.push(geo);
+    };
+    pushLineGeo(
+      buildRibbonGeometry(
+        pts,
+        (wp) => -(wp.width * 0.5 + (wp.busBayExtraLeft || 0) - 0.24),
+        (wp) => -(wp.width * 0.5 + (wp.busBayExtraLeft || 0) - 0.42),
+        0.017,
+        1,
+        0.1,
+        expMask
+      )
+    );
+    pushLineGeo(
+      buildRibbonGeometry(
+        pts,
+        (wp) => wp.width * 0.5 - 0.42,
+        (wp) => wp.width * 0.5 - 0.24,
+        0.017,
+        1,
+        0.1,
+        expMask
+      )
+    );
+    pushLineGeo(buildRibbonGeometry(pts, () => -0.09, () => 0.09, 0.017, 1, 0.1, laneDashMask));
+    pushLineGeo(
+      buildRibbonGeometry(
+        pts,
+        (wp) => -(wp.width * 0.5 + 0.06),
+        (wp) => -(wp.width * 0.5 - 0.12),
+        0.018,
+        1,
+        0.1,
+        bayThroatMask
+      )
+    );
+    if (lineGeos.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(lineGeos), whiteLineMat));
+    }
+
+    // 2) 専用バスベイ待合ホーム（幅2.4m・縁石高0.16m）
+    if (bayPlatformSegs > 0) {
+      const platTex = createSidewalkTexture();
+      const platMat = new THREE.MeshLambertMaterial({ map: platTex });
+      const platGeo = buildRibbonGeometry(
+        pts,
+        (wp) => -(wp.width * 0.5 + (wp.busBayExtraLeft || 0) + 2.4),
+        (wp) => -(wp.width * 0.5 + (wp.busBayExtraLeft || 0) + 0.02),
+        0.16,
+        1,
+        0.2,
+        bayPlatformMask
+      );
+      if (platGeo.getIndex()?.count > 0) {
+        const platMesh = new THREE.Mesh(platGeo, platMat);
+        platMesh.receiveShadow = true;
+        this.rootGroup.add(platMesh);
+      }
+
+      const bayCurbWall = this._buildVerticalBarrierRibbon(
+        pts,
+        (wp) => -(wp.width * 0.5 + (wp.busBayExtraLeft || 0) + 0.02),
+        0.0,
+        0.16,
+        bayPlatformMask
+      );
+      if (bayCurbWall) {
+        this.rootGroup.add(new THREE.Mesh(bayCurbWall, new THREE.MeshLambertMaterial({ color: '#cbd5e1', side: THREE.DoubleSide })));
+      }
+    }
+
+    // 3) ガードレール（全自動車専用道路区間の左右外縁、バスベイ箇所は待合ホーム外周に沿って配置）
+    const leftOuterGuardOffset = (wp) => {
+      const bayOff = wp.busBayExtraLeft || 0;
+      const platPad = isInBayPlatform(wp.s) ? 2.52 : 0.40;
+      return -(wp.width * 0.5 + bayOff + platPad);
+    };
+    const rightOuterGuardOffset = (wp) => wp.width * 0.5 + 0.40;
+
+    const railMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1', side: THREE.DoubleSide });
+    const railPostMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
+    const railParts = [];
+    const leftRail = this._buildVerticalBarrierRibbon(pts, leftOuterGuardOffset, 0.50, 0.80, expMask);
+    if (leftRail) railParts.push(leftRail);
+    const rightRail = this._buildVerticalBarrierRibbon(pts, rightOuterGuardOffset, 0.48, 0.78, expMask);
+    if (rightRail) railParts.push(rightRail);
+    if (railParts.length > 0) {
+      this.rootGroup.add(new THREE.Mesh(mergeGeometries(railParts), railMat));
+    }
+
+    const railPostTransforms = [];
+    for (let i = 0; i < n; i += 2) {
+      if (i >= segCount || !expMask[i]) continue;
+      const wp = pts[i];
+      for (const off of [leftOuterGuardOffset(wp), rightOuterGuardOffset(wp)]) {
+        railPostTransforms.push({
+          x: wp.x + wp.rx * off,
+          y: wp.y,
+          z: wp.z + wp.rz * off,
+        });
+      }
+    }
+    if (railPostTransforms.length > 0) {
+      const postGeo = new THREE.CylinderGeometry(0.055, 0.06, 0.85, 6);
+      postGeo.translate(0, 0.425, 0);
+      const postInst = new THREE.InstancedMesh(postGeo, railPostMat, railPostTransforms.length);
+      const dummy = new THREE.Object3D();
+      railPostTransforms.forEach((p, idx) => {
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        postInst.setMatrixAt(idx, dummy.matrix);
+      });
+      this.rootGroup.add(postInst);
+    }
+
+    // 4) 防音壁（横浜新道本線の左外側：下部コンクリート 0..1.0m + 上部防音パネル 1.0..2.85m）
+    if (mainlineSegs > 0) {
+      const wallOffset = (wp) => {
+        const bayOff = wp.busBayExtraLeft || 0;
+        const platPad = isInBayPlatform(wp.s) ? 2.75 : 0.72;
+        return -(wp.width * 0.5 + bayOff + platPad);
+      };
+      const lowerWall = this._buildVerticalBarrierRibbon(pts, wallOffset, 0.0, 1.0, mainlineMask);
+      if (lowerWall) {
+        this.rootGroup.add(
+          new THREE.Mesh(lowerWall, new THREE.MeshLambertMaterial({ color: '#94a3b8', side: THREE.DoubleSide }))
+        );
+      }
+      const upperWall = this._buildVerticalBarrierRibbon(pts, wallOffset, 1.0, 2.85, mainlineMask);
+      if (upperWall) {
+        this.rootGroup.add(
+          new THREE.Mesh(upperWall, new THREE.MeshLambertMaterial({ color: '#64748b', side: THREE.DoubleSide }))
+        );
+      }
+
+      // 5) 中央分離帯（横浜新道本線の上り・下り間：右外側 +0.62m 位置にコンクリート連続壁）
+      const medianCenter = (wp) => wp.width * 0.5 + 0.62;
+      const medMat = new THREE.MeshLambertMaterial({ color: '#94a3b8', side: THREE.DoubleSide });
+      const medParts = [];
+      const medLeft = this._buildVerticalBarrierRibbon(pts, (wp) => medianCenter(wp) - 0.30, 0.0, 0.95, mainlineMask);
+      const medRight = this._buildVerticalBarrierRibbon(pts, (wp) => medianCenter(wp) + 0.30, 0.0, 0.95, mainlineMask);
+      const medTop = buildRibbonGeometry(
+        pts,
+        (wp) => medianCenter(wp) - 0.30,
+        (wp) => medianCenter(wp) + 0.30,
+        0.95,
+        1,
+        0.1,
+        mainlineMask
+      );
+      if (medLeft) medParts.push(medLeft);
+      if (medRight) medParts.push(medRight);
+      if (medTop.getIndex()?.count > 0) medParts.push(medTop);
+      if (medParts.length > 0) {
+        this.rootGroup.add(new THREE.Mesh(mergeGeometries(medParts), medMat));
+      }
+    }
+
+    this.expresswayStats = {
+      expSegs,
+      mainlineSegs,
+      bayPlatformSegs,
+      busBayCount: busBays.length,
+    };
+  }
+
+  _buildVerticalBarrierRibbon(points, offsetFn, yBottom, yTop, segmentMask) {
+    const count = points.length;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+
+    for (let i = 0; i < count; i++) {
+      const wp = points[i];
+      const off = offsetFn(wp, i);
+      const px = wp.x + wp.rx * off;
+      const pz = wp.z + wp.rz * off;
+      positions.push(px, wp.y + yBottom, pz, px, wp.y + yTop, pz);
+      uvs.push(wp.s * 0.1, 0, wp.s * 0.1, 1);
+      if (i < count - 1 && (!segmentMask || segmentMask[i])) {
+        const b = i * 2;
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+
+    if (indices.length === 0) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   _buildIntersections() {
     const ints = this.route.raw.intersections || [];
     if (ints.length === 0) return;
@@ -1507,8 +1788,14 @@ export class WorldBuilder {
       const px = b.x + lx * cosR + lz * sinR;
       const pz = b.z - lx * sinR + lz * cosR;
       const sample = this.route.sampleRoad(px, pz);
+      if (sample.isExpressway) {
+        const expClearance = (sample.leftRoadHalfWidth || sample.roadHalfWidth) + 28.0;
+        if (sample.distToCenter < expClearance) {
+          return false;
+        }
+      }
       // 道路全幅/2 + 歩道2.6m + 建物マージン3.0m
-      const requiredClearance = sample.roadHalfWidth + 2.6 + 3.0;
+      const requiredClearance = (sample.leftRoadHalfWidth || sample.roadHalfWidth) + 2.6 + 3.0;
       if (sample.distToCenter < requiredClearance) {
         return false;
       }
@@ -1617,6 +1904,7 @@ export class WorldBuilder {
     for (let i = 3; i < pts.length - 3; i++) {
       if (!mask.keepVertex[i]) continue;
       const wp = pts[i];
+      if (wp.isExpressway) continue;
       if (i % lightStride === 0) {
         const side = (i / lightStride) % 2 === 0 ? -1 : 1;
         if (!isStreetLightOverlappingSignal(wp.s, side, this.trafficLights, 12.0)) {

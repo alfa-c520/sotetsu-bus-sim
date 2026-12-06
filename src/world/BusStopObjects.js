@@ -20,14 +20,31 @@ export function buildActiveRoadSegmentsForStopCheck(routeLoader, roadMask = null
     if (mask.keepSegment && !mask.keepSegment[i]) continue;
     const a = wps[i];
     const b = wps[i + 1];
-    segs.push({
-      ax: a.x,
-      az: a.z,
-      bx: b.x,
-      bz: b.z,
-      halfW: (a.width || 10.0) * 0.5,
-      isMain: true,
-    });
+    const baseHalfW = (a.width || 10.0) * 0.5;
+    const extraL = ((a.busBayExtraLeft || 0) + (b.busBayExtraLeft || 0)) * 0.5;
+    if (extraL > 0.01) {
+      const rx = ((a.rx || 0) + (b.rx || 0)) * 0.5;
+      const rz = ((a.rz || 0) + (b.rz || 0)) * 0.5;
+      const rLen = Math.hypot(rx, rz) || 1;
+      const shiftL = extraL * 0.5;
+      segs.push({
+        ax: a.x - (rx / rLen) * shiftL,
+        az: a.z - (rz / rLen) * shiftL,
+        bx: b.x - (rx / rLen) * shiftL,
+        bz: b.z - (rz / rLen) * shiftL,
+        halfW: baseHalfW + shiftL,
+        isMain: true,
+      });
+    } else {
+      segs.push({
+        ax: a.x,
+        az: a.z,
+        bx: b.x,
+        bz: b.z,
+        halfW: baseHalfW,
+        isMain: true,
+      });
+    }
   }
   for (const sr of sideRoads) {
     const pts = sr?.points;
@@ -80,7 +97,8 @@ export function resolveSafeBusStopPlacement(
   const evalCandidate = (dz, extraOut) => {
     const sCand = Math.max(0, Math.min(totalLen, (stop.s ?? 0) + dz));
     const sp = routeLoader.sampleRoadAtS(sCand);
-    const offsetLeft = sp.roadHalfWidth + extraOut;
+    const leftEdge = sp.leftRoadHalfWidth ?? (sp.roadHalfWidth + (sp.busBayExtraLeft || 0));
+    const offsetLeft = leftEdge + extraOut;
     const x = sp.x + sp.lx * offsetLeft;
     const z = sp.z + sp.lz * offsetLeft;
     const backX = x + sp.lx * 1.4;
@@ -132,7 +150,8 @@ export function resolveSafeBusStopPlacement(
   for (const dz of [-5.1, -3.2, -6.8, 3.5]) {
     const sSh = Math.max(0, Math.min(totalLen, pole.s + dz));
     const sp = routeLoader.sampleRoadAtS(sSh);
-    const outDist = sp.roadHalfWidth + Math.max(pole.extraOut, 0.75) + 0.62;
+    const leftEdge = sp.leftRoadHalfWidth ?? (sp.roadHalfWidth + (sp.busBayExtraLeft || 0));
+    const outDist = leftEdge + Math.max(pole.extraOut, 0.75) + 0.62;
     const sx = sp.x + sp.lx * outDist;
     const sz = sp.z + sp.lz * outDist;
     const corners = [
@@ -731,7 +750,7 @@ export function buildConformingStopBoxGeometry(
     const rawS = stop.s - halfLen + v * length;
     const s = Math.max(0, Math.min(totalLen, rawS));
     const sp = routeLoader.sampleRoadAtS(s);
-    const halfW = sp.roadHalfWidth;
+    const halfW = sp.leftRoadHalfWidth ?? (sp.roadHalfWidth + (sp.busBayExtraLeft || 0));
     const effectiveWidth = Math.min(width, Math.max(1.2, halfW - curbMargin - 0.1));
     const offsetL = halfW - curbMargin;
     const offsetR = halfW - curbMargin - effectiveWidth;

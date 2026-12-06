@@ -91,6 +91,7 @@ async function main() {
     './routes/hama13_inbound.json',
     './routes/hama83_outbound.json',
     './routes/hama83_inbound.json',
+    './routes/hama17.json',
   ];
   const urlSet = new Set(precacheUrls);
   for (const reqUrl of requiredExact) {

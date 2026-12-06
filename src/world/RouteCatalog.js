@@ -194,6 +194,30 @@ export const ROUTE_CATALOG = [
       dirSub: '神保境・羽沢幼稚園入口・東泉寺前・羽沢団地前・片倉町入口 経由',
     },
   },
+  {
+    id: 'hama17',
+    routeNo: '浜17',
+    title: '浜17：東戸塚駅西口 ⇔ 星川ランプ（循環）',
+    via: '品濃町・横浜ゴルフ場下・今井町［横浜新道］・藤塚町・星川ランプ経由',
+    isLoop: true,
+    autoSwitchDestAfterStopIndex: 8,
+    outbound: {
+      file: './routes/hama17.json',
+      destText: '星川ランプ',
+      viaBadge: '',
+      sub: '横浜新道・藤塚町経由',
+      dirTitle: '循環：東戸塚駅西口 → 星川ランプ → 東戸塚駅西口（14停）',
+      dirSub: '品濃町・横浜ゴルフ場下・今井町［横浜新道］・藤塚町・星川ランプ・横浜新道 経由（全区間60km/h制限）',
+    },
+    inbound: {
+      file: './routes/hama17.json',
+      destText: '東戸塚駅西口',
+      viaBadge: '',
+      sub: '横浜新道・今井町経由',
+      dirTitle: '復路幕：浜17 東戸塚駅西口',
+      dirSub: '星川ランプ通過後に自動で「浜17 東戸塚駅西口」へ切り替わります',
+    },
+  },
 ];
 
 export function getVisibleRoutes() {

@@ -248,6 +248,11 @@ export class RouteLoader {
         lanes: p.lanes || 2,
         roadName: p.roadName || '相鉄バスルート',
         highway: p.highway || 'secondary',
+        isExpressway: Boolean(p.isExpressway),
+        isRamp: Boolean(p.isRamp),
+        oneWay: Boolean(p.oneWay),
+        carriageway: p.carriageway || '',
+        busBayExtraLeft: Number(p.busBayExtraLeft || 0),
         tx: 0,
         tz: 1,
         rx: -1,
@@ -320,9 +325,9 @@ export class RouteLoader {
           : minStopS;
       let bestS = Math.max(lowerS, Math.min(maxStopS, proj.s));
 
-      // カーブ上の停車のねじれを軽減するため、前後14m以内のより緩やかな区間を探索
+      // カーブ上の停車のねじれを軽減するため、前後14m以内のより緩やかな区間を探索（専用バスベイを除く）
       let bestTurn = measureSpanTurnDeg(bestS);
-      if (bestTurn > 12) {
+      if (!st.isBusBay && bestTurn > 12) {
         const baseS = bestS;
         for (let delta = -14; delta <= 14; delta += 1) {
           const candS = Math.max(lowerS, Math.min(maxStopS, baseS + delta));
@@ -339,7 +344,7 @@ export class RouteLoader {
 
       const sp = this.sampleRoadAtS(bestS);
       prevStopS = sp.s;
-      const halfW = sp.roadHalfWidth;
+      const halfW = sp.leftRoadHalfWidth ?? (sp.roadHalfWidth + (sp.busBayExtraLeft || 0));
       // 停車枠幅 2.60m + 縁石クリアランス 0.15m -> 中心は左へ (halfW - 1.45m)
       const centerOffsetFromCenterline = Math.max(0.6, halfW - 1.45);
       const stopX = sp.x + sp.lx * centerOffsetFromCenterline;
@@ -365,7 +370,11 @@ export class RouteLoader {
         lx: sp.lx,
         lz: sp.lz,
         curbOffset: -halfW, // 縁石位置 (右法線基準でマイナスが左)
-        roadHalfWidth: halfW,
+        roadHalfWidth: sp.roadHalfWidth,
+        leftRoadHalfWidth: halfW,
+        busBayExtraLeft: sp.busBayExtraLeft || 0,
+        isBusBay: Boolean(st.isBusBay),
+        isExpressway: Boolean(sp.isExpressway),
         isOrigin: idx === 0,
         isTerminal: idx === orderedStops.length - 1,
       };
@@ -400,8 +409,23 @@ export class RouteLoader {
     for (let i = 0; i < this.waypoints.length - 1; i++) {
       const a = this.waypoints[i];
       const b = this.waypoints[i + 1];
-      const halfW = ((a.width || 10.0) + (b.width || 10.0)) * 0.25;
-      registerSeg(a.x, a.z, b.x, b.z, halfW);
+      const baseHalfW = ((a.width || 10.0) + (b.width || 10.0)) * 0.25;
+      const extraL = ((a.busBayExtraLeft || 0) + (b.busBayExtraLeft || 0)) * 0.5;
+      if (extraL > 0.01) {
+        const rx = ((a.rx || 0) + (b.rx || 0)) * 0.5;
+        const rz = ((a.rz || 0) + (b.rz || 0)) * 0.5;
+        const rLen = Math.hypot(rx, rz) || 1;
+        const shiftL = extraL * 0.5;
+        registerSeg(
+          a.x - (rx / rLen) * shiftL,
+          a.z - (rz / rLen) * shiftL,
+          b.x - (rx / rLen) * shiftL,
+          b.z - (rz / rLen) * shiftL,
+          baseHalfW + shiftL
+        );
+      } else {
+        registerSeg(a.x, a.z, b.x, b.z, baseHalfW);
+      }
     }
 
     for (const sr of this.raw.sideRoads || []) {
@@ -545,6 +569,9 @@ export class RouteLoader {
     const y = a.y + (b.y - a.y) * t;
     const z = a.z + (b.z - a.z) * t;
     const width = (a.width || 10.0) + ((b.width || 10.0) - (a.width || 10.0)) * t;
+    const busBayExtraLeft = (a.busBayExtraLeft || 0) + ((b.busBayExtraLeft || 0) - (a.busBayExtraLeft || 0)) * t;
+    const roadHalfWidth = width * 0.5;
+    const leftRoadHalfWidth = roadHalfWidth + busBayExtraLeft;
     const grade = (a.grade || 0) + ((b.grade || 0) - (a.grade || 0)) * t;
     const curbHeight = (a.curbHeight ?? 0.16) + ((b.curbHeight ?? 0.16) - (a.curbHeight ?? 0.16)) * t;
     const curvature = (a.curvature || 0) + ((b.curvature || 0) - (a.curvature || 0)) * t;
@@ -578,7 +605,10 @@ export class RouteLoader {
       y,
       z,
       width,
-      roadHalfWidth: width * 0.5,
+      roadHalfWidth,
+      leftRoadHalfWidth,
+      busBayExtraLeft,
+      isExpressway: t < 0.5 ? Boolean(a.isExpressway) : Boolean(b.isExpressway),
       curbHeight,
       curvature,
       grade,
@@ -769,6 +799,7 @@ export class RouteLoader {
     let y = wp.y;
     let grade = wp.grade;
     let width = wp.width || 10.0;
+    let busBayExtraLeft = wp.busBayExtraLeft || 0;
     let curbHeight = wp.curbHeight ?? 0.16;
     let curvature = wp.curvature || 0;
     if (along > 0 && nextIdx !== bestIdx) {
@@ -777,6 +808,7 @@ export class RouteLoader {
       y = wp.y + (this.waypoints[nextIdx].y - wp.y) * t;
       grade = wp.grade + (this.waypoints[nextIdx].grade - wp.grade) * t;
       width = (wp.width || 10.0) + ((this.waypoints[nextIdx].width || 10.0) - (wp.width || 10.0)) * t;
+      busBayExtraLeft = (wp.busBayExtraLeft || 0) + ((this.waypoints[nextIdx].busBayExtraLeft || 0) - (wp.busBayExtraLeft || 0)) * t;
       curbHeight = (wp.curbHeight ?? 0.16) + ((this.waypoints[nextIdx].curbHeight ?? 0.16) - (wp.curbHeight ?? 0.16)) * t;
       curvature = (wp.curvature || 0) + ((this.waypoints[nextIdx].curvature || 0) - (wp.curvature || 0)) * t;
     } else if (along < 0 && prevIdx !== bestIdx) {
@@ -785,13 +817,15 @@ export class RouteLoader {
       y = wp.y + (this.waypoints[prevIdx].y - wp.y) * t;
       grade = wp.grade + (this.waypoints[prevIdx].grade - wp.grade) * t;
       width = (wp.width || 10.0) + ((this.waypoints[prevIdx].width || 10.0) - (wp.width || 10.0)) * t;
+      busBayExtraLeft = (wp.busBayExtraLeft || 0) + ((this.waypoints[prevIdx].busBayExtraLeft || 0) - (wp.busBayExtraLeft || 0)) * t;
       curbHeight = (wp.curbHeight ?? 0.16) + ((this.waypoints[prevIdx].curbHeight ?? 0.16) - (wp.curbHeight ?? 0.16)) * t;
       curvature = (wp.curvature || 0) + ((this.waypoints[prevIdx].curvature || 0) - (wp.curvature || 0)) * t;
     }
 
     const roadHalfWidth = width * 0.5;
-    // 左側縁石までの距離: 道路左端は -roadHalfWidth
-    const curbDistanceLeft = lateralOffset - -roadHalfWidth;
+    const leftRoadHalfWidth = roadHalfWidth + busBayExtraLeft;
+    // 左側縁石までの距離: 道路左端は -leftRoadHalfWidth
+    const curbDistanceLeft = lateralOffset - -leftRoadHalfWidth;
 
     return {
       index: bestIdx,
@@ -801,6 +835,9 @@ export class RouteLoader {
       lateralOffset,
       curbDistanceLeft,
       roadHalfWidth,
+      leftRoadHalfWidth,
+      busBayExtraLeft,
+      isExpressway: Boolean(wp.isExpressway),
       curbHeight,
       curvature,
       heading: wp.heading,

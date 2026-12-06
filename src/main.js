@@ -105,14 +105,21 @@ class SotetsuBusSimApp {
       let cached = this.routeCache.get(entry.id);
       if (!cached) {
         if (infoEl) infoEl.textContent = `${entry.routeNo}系統 路線データ読込中...`;
-        const [outRes, inRes] = await Promise.all([
-          fetch(entry.outbound.file),
-          fetch(entry.inbound.file),
-        ]);
-        if (!outRes.ok) throw new Error(`Outbound HTTP ${outRes.status}`);
-        if (!inRes.ok) throw new Error(`Inbound HTTP ${inRes.status}`);
-        const [outboundData, inboundData] = await Promise.all([outRes.json(), inRes.json()]);
-        cached = { outboundData, inboundData };
+        if (entry.outbound.file === entry.inbound.file) {
+          const res = await fetch(entry.outbound.file);
+          if (!res.ok) throw new Error(`Route HTTP ${res.status}`);
+          const loopData = await res.json();
+          cached = { outboundData: loopData, inboundData: loopData };
+        } else {
+          const [outRes, inRes] = await Promise.all([
+            fetch(entry.outbound.file),
+            fetch(entry.inbound.file),
+          ]);
+          if (!outRes.ok) throw new Error(`Outbound HTTP ${outRes.status}`);
+          if (!inRes.ok) throw new Error(`Inbound HTTP ${inRes.status}`);
+          const [outboundData, inboundData] = await Promise.all([outRes.json(), inRes.json()]);
+          cached = { outboundData, inboundData };
+        }
         this.routeCache.set(entry.id, cached);
       }
 
@@ -122,7 +129,9 @@ class SotetsuBusSimApp {
       const m = this.outboundRouteData.meta;
       const mIn = this.inboundRouteData.meta;
       if (infoEl) {
-        infoEl.textContent = `${entry.routeNo}データ読込完了: 往路${(m.totalLength / 1000).toFixed(2)}km (${this.outboundRouteData.stops.length}停) / 復路${(mIn.totalLength / 1000).toFixed(2)}km (${this.inboundRouteData.stops.length}停) / 建物${m.buildingCount}棟`;
+        infoEl.textContent = entry.isLoop
+          ? `${entry.routeNo}データ読込完了: 循環${(m.totalLength / 1000).toFixed(2)}km (${this.outboundRouteData.stops.length}停) / 建物${m.buildingCount}棟`
+          : `${entry.routeNo}データ読込完了: 往路${(m.totalLength / 1000).toFixed(2)}km (${this.outboundRouteData.stops.length}停) / 復路${(mIn.totalLength / 1000).toFixed(2)}km (${this.inboundRouteData.stops.length}停) / 建物${m.buildingCount}棟`;
       }
       if (startBtn) startBtn.disabled = false;
     } catch (err) {
@@ -139,6 +148,16 @@ class SotetsuBusSimApp {
     if (outSub) outSub.textContent = entry.outbound.dirSub;
     if (inTitle) inTitle.textContent = entry.inbound.dirTitle;
     if (inSub) inSub.textContent = entry.inbound.dirSub;
+    const outBtn = document.querySelector('[data-dir="outbound"]');
+    const inBtn = document.querySelector('[data-dir="inbound"]');
+    if (entry.isLoop) {
+      inBtn?.classList.add('hidden');
+      this.selectedDirection = 'outbound';
+      outBtn?.classList.add('selected');
+      inBtn?.classList.remove('selected');
+    } else {
+      inBtn?.classList.remove('hidden');
+    }
   }
 
   _initStartMenu() {
@@ -255,13 +274,16 @@ class SotetsuBusSimApp {
       oppRouteData = ichizawa[simDir === 'outbound' ? 'inbound' : 'outbound'];
       allPolylines = [ichizawa.outbound.waypoints, ichizawa.inbound.waypoints];
     } else {
-      routeData = simDir === 'inbound' ? this.inboundRouteData : this.outboundRouteData;
-      if (!routeData) return;
       routeEntry = getRouteById(this.selectedRouteId);
-      allPolylines = [
-        this.outboundRouteData?.waypoints || [],
-        this.inboundRouteData?.waypoints || [],
-      ].filter((arr) => arr.length >= 2);
+      const effectiveDir = routeEntry.isLoop ? 'outbound' : simDir;
+      routeData = effectiveDir === 'inbound' ? this.inboundRouteData : this.outboundRouteData;
+      if (!routeData) return;
+      allPolylines = routeEntry.isLoop
+        ? [routeData?.waypoints || []].filter((arr) => arr.length >= 2)
+        : [
+            this.outboundRouteData?.waypoints || [],
+            this.inboundRouteData?.waypoints || [],
+          ].filter((arr) => arr.length >= 2);
     }
 
     this.stopSimulation();
@@ -418,7 +440,25 @@ class SotetsuBusSimApp {
         routeLabel,
       });
     };
-    stopManager.onStateChange = () => updateFareBoard({ stopRequestActive: stopManager.stopRequestActive });
+    let autoSwitchedDest = false;
+    stopManager.onStateChange = () => {
+      const autoSwitchIdx = routeEntry?.autoSwitchDestAfterStopIndex;
+      if (
+        !isPassingMode &&
+        Number.isInteger(autoSwitchIdx) &&
+        !autoSwitchedDest &&
+        destIndex === 0 &&
+        stopManager.nextStopIdx > autoSwitchIdx
+      ) {
+        autoSwitchedDest = true;
+        destIndex = 1;
+        busModel.destSign.update(destOptions[destIndex]);
+        stopManager.setNonServiceMode(Boolean(destOptions[destIndex]?.isNonService));
+        const switchedLabel = `${destOptions[destIndex].routeNo} ${destOptions[destIndex].text}`;
+        this.hud.showSignalBanner('info', `🔄 方向幕自動切替：${switchedLabel}（星川ランプ折り返し）`, 3500);
+      }
+      updateFareBoard({ stopRequestActive: stopManager.stopRequestActive });
+    };
     updateFareBoard({ stopRequestActive: false });
 
     const stepper = new FixedTimestepRunner(FIXED_DT, MAX_FRAME_DT);
