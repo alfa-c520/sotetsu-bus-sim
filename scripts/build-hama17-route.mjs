@@ -252,7 +252,7 @@ function sampleElevationByS(s) {
 
 const STOP_SPECS = [
   { id: 'hama17_01_higashitotsuka', name: '東戸塚駅西口', reading: 'ひがしとつかえきにしぐち', lat: 35.43058, lon: 139.55592, minRaw: 0, maxRaw: 12, isBusBay: false },
-  { id: 'hama17_02_shinanocho_out', name: '品濃町［側道］', reading: 'しなのちょう', lat: 35.43614, lon: 139.55517, minRaw: 55, maxRaw: 70, isBusBay: false },
+  { id: 'hama17_02_shinanocho_out', name: '品濃町［側道］', reading: 'しなのちょう', lat: 35.43625, lon: 139.55521, minRaw: 55, maxRaw: 70, isBusBay: false },
   { id: 'hama17_03_golfjo_out', name: '横浜ゴルフ場下［側道］', reading: 'よこはまごるふじょうした', lat: 35.44132, lon: 139.55877, minRaw: 80, maxRaw: 90, isBusBay: false },
   { id: 'hama17_04_imaicho_out', name: '今井町［横浜新道］', reading: 'いまいちょう', lat: 35.44608, lon: 139.56531, minRaw: 138, maxRaw: 147, isBusBay: true },
   { id: 'hama17_05_fujitsuka_out', name: '藤塚町', reading: 'ふじつかちょう', lat: 35.45175, lon: 139.57205, minRaw: 185, maxRaw: 192, isBusBay: true },
@@ -263,7 +263,7 @@ const STOP_SPECS = [
   { id: 'hama17_10_fujitsuka_in', name: '藤塚町', reading: 'ふじつかちょう', lat: 35.44968, lon: 139.56868, minRaw: 423, maxRaw: 432, isBusBay: true },
   { id: 'hama17_11_imaicho_in', name: '今井町［横浜新道］', reading: 'いまいちょう', lat: 35.44320, lon: 139.56120, minRaw: 454, maxRaw: 460, isBusBay: true },
   { id: 'hama17_12_golfjo_in', name: '横浜ゴルフ場下［側道］', reading: 'よこはまごるふじょうした', lat: 35.44134, lon: 139.55882, minRaw: 478, maxRaw: 488, isBusBay: false },
-  { id: 'hama17_13_shinanocho_in', name: '品濃町［側道］', reading: 'しなのちょう', lat: 35.43613, lon: 139.55518, minRaw: 498, maxRaw: 515, isBusBay: false },
+  { id: 'hama17_13_shinanocho_in', name: '品濃町［側道］', reading: 'しなのちょう', lat: 35.43625, lon: 139.55521, minRaw: 498, maxRaw: 515, isBusBay: false },
   { id: 'hama17_14_higashitotsuka_end', name: '東戸塚駅西口', reading: 'ひがしとつかえきにしぐち', lat: 35.43081, lon: 139.55588, minRaw: 542, maxRaw: 549, isBusBay: false },
 ];
 
@@ -293,8 +293,8 @@ const REAL_SIGNAL_SPECS = [
   {
     groupId: 3,
     crossRoadName: '品濃橋交差点',
-    lat: 35.43625,
-    lon: 139.55521,
+    lat: 35.43580,
+    lon: 139.55507,
     passes: [
       { direction: 'outbound', minRaw: 40, maxRaw: 105 },
       { direction: 'inbound', minRaw: 465, maxRaw: 525 },
