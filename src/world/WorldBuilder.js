@@ -972,6 +972,7 @@ export function buildWideTerrainData(polylines, sideRoads = [], cellPitch = 40.0
 }
 
 export const SIGNAL_CYCLE = { green: 20.0, yellow: 3.0, red: 18.0, total: 41.0 };
+export const EXCLUSIVE_SIGNAL_CYCLE = { green: 17.0, yellow: 3.0, allRed: 0.5, total: 41.0 };
 export const STOP_LINE_OFFSET_M = 3.5;
 export const SIGNAL_SYNC_RADIUS_M = 25.0;
 
@@ -983,14 +984,26 @@ export function evaluateSignalCycle(elapsedSec, phaseOffset = 0, cycle = SIGNAL_
   return { state, cycleIndex, t };
 }
 
-export function buildStopLineGeometry(routeLoader, stopLineS, lineThickness = 0.45) {
+export function evaluateExclusiveSignalPhase(elapsedSec, phaseOffset = 0, phaseRole = 'main', cycle = EXCLUSIVE_SIGNAL_CYCLE) {
+  const shifted = elapsedSec + phaseOffset;
+  const cycleIndex = Math.floor(shifted / cycle.total);
+  const t = ((shifted % cycle.total) + cycle.total) % cycle.total;
+  const half = cycle.green + cycle.yellow + cycle.allRed;
+  const localT = phaseRole === 'cross' ? t - half : t;
+  let state = 'red';
+  if (localT >= 0 && localT < cycle.green) state = 'green';
+  else if (localT >= cycle.green && localT < cycle.green + cycle.yellow) state = 'yellow';
+  return { state, cycleIndex, t };
+}
+
+export function buildStopLineGeometry(routeLoader, stopLineS, lineThickness = 0.45, fullWidth = false) {
   const spBack = routeLoader.sampleRoadAtS(stopLineS - lineThickness * 0.5);
   const spFront = routeLoader.sampleRoadAtS(stopLineS + lineThickness * 0.5);
 
   const offsetLBack = spBack.roadHalfWidth - 0.30;
-  const offsetRBack = 0.14;
+  const offsetRBack = fullWidth ? -(spBack.roadHalfWidth - 0.30) : 0.14;
   const offsetLFront = spFront.roadHalfWidth - 0.30;
-  const offsetRFront = 0.14;
+  const offsetRFront = fullWidth ? -(spFront.roadHalfWidth - 0.30) : 0.14;
 
   const yBack = spBack.y + 0.024;
   const yFront = spFront.y + 0.024;
@@ -1029,7 +1042,8 @@ export function buildTrafficSignalDefinitions(routeLoader) {
     const hintIdx = Number.isInteger(item.waypointIndex) ? item.waypointIndex : -1;
     const proj = routeLoader.projectClosestPointOnCurve(item.x, item.z, hintIdx, 40);
     const signalS = proj.s;
-    const stopLineS = Math.max(0.5, signalS - STOP_LINE_OFFSET_M);
+    const stopOffset = Number.isFinite(item.stopLineOffsetM) ? item.stopLineOffsetM : STOP_LINE_OFFSET_M;
+    const stopLineS = Math.max(0.5, signalS - stopOffset);
     const stopSp = routeLoader.sampleRoadAtS(stopLineS);
 
     let ctrl = null;
@@ -1040,17 +1054,18 @@ export function buildTrafficSignalDefinitions(routeLoader) {
       }
     }
 
-    let phaseRole = 'main';
+    let phaseRole = item.phaseRole === 'main' || item.phaseRole === 'cross' ? item.phaseRole : 'main';
     let phaseOffset;
     if (ctrl) {
-      const absDot = Math.abs(proj.tx * ctrl.mainTx + proj.tz * ctrl.mainTz);
-      if (absDot >= 0.45) {
-        phaseRole = 'main';
-        phaseOffset = ctrl.phaseOffset;
-      } else {
-        phaseRole = 'cross';
-        phaseOffset = (ctrl.phaseOffset + SIGNAL_CYCLE.green + SIGNAL_CYCLE.yellow) % SIGNAL_CYCLE.total;
+      if (item.phaseRole !== 'main' && item.phaseRole !== 'cross') {
+        const absDot = Math.abs(proj.tx * ctrl.mainTx + proj.tz * ctrl.mainTz);
+        phaseRole = absDot >= 0.45 ? 'main' : 'cross';
       }
+      ctrl.roles.add(phaseRole);
+      phaseOffset =
+        phaseRole === 'main'
+          ? ctrl.phaseOffset
+          : (ctrl.phaseOffset + SIGNAL_CYCLE.green + SIGNAL_CYCLE.yellow) % SIGNAL_CYCLE.total;
     } else {
       const ctrlIdx = controllers.length;
       const baseOffset = (ctrlIdx * 13.0) % SIGNAL_CYCLE.total;
@@ -1062,6 +1077,7 @@ export function buildTrafficSignalDefinitions(routeLoader) {
         mainTx: proj.tx,
         mainTz: proj.tz,
         phaseOffset: baseOffset,
+        roles: new Set([phaseRole]),
       };
       controllers.push(ctrl);
       phaseOffset = baseOffset;
@@ -1070,7 +1086,11 @@ export function buildTrafficSignalDefinitions(routeLoader) {
     defs.push({
       id: `signal_${signalIdx}`,
       controllerId: ctrl.id,
+      controllerPhaseOffset: ctrl.phaseOffset,
       phaseRole,
+      isExclusiveTwoPhase: false,
+      fullStopLine: Boolean(item.fullStopLine),
+      signalVisualForwardOffsetM: Number(item.signalVisualForwardOffsetM || 0),
       index: signalIdx,
       intersectionIndex: idx,
       crossRoadName: item.crossRoadName || '交差点',
@@ -1090,6 +1110,15 @@ export function buildTrafficSignalDefinitions(routeLoader) {
       triggeredCycleIndex: -1,
     });
     signalIdx++;
+  }
+
+  const twoPhaseCtrlIds = new Set(
+    controllers.filter((c) => c.roles.has('main') && c.roles.has('cross')).map((c) => c.id)
+  );
+  for (const def of defs) {
+    if (twoPhaseCtrlIds.has(def.controllerId)) {
+      def.isExclusiveTwoPhase = true;
+    }
   }
 
   return defs;
@@ -1133,6 +1162,7 @@ export class WorldBuilder {
     this.allRoutePolylines = allRoutePolylines;
     this.trafficLights = [];
     this.placedCrosswalks = [];
+    this.placedColoredPavements = [];
     this.rootGroup = new THREE.Group();
     this.scene.add(this.rootGroup);
   }
@@ -1144,6 +1174,7 @@ export class WorldBuilder {
     this._buildSideRoads();
     this._buildExpresswayStructures();
     this._buildOverpassBridges();
+    this._buildColoredPavements();
     this._buildIntersections();
     this._buildBuildings();
     this._buildYokohamaDepot();
@@ -1866,6 +1897,91 @@ export class WorldBuilder {
     return geo;
   }
 
+  _buildColoredPavements() {
+    const entries = this.route.raw?.coloredPavements || [];
+    this.placedColoredPavements = [];
+    if (entries.length === 0) return;
+
+    const stripeMat = new THREE.MeshBasicMaterial({
+      color: '#f8fafc',
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+
+    for (const cp of entries) {
+      const startS = Math.max(0, Number(cp.startS || 0));
+      const endS = Math.min(this.route.totalLength, Number(cp.endS || 0));
+      if (endS <= startS + 1.0) continue;
+
+      const colorHex = cp.color || '#b83c32';
+      const widthRatio = cp.widthRatio ?? 0.88;
+      const steps = Math.max(2, Math.ceil((endS - startS) / 1.5));
+      const pos = [];
+      const norm = [];
+      const uv = [];
+      const idx = [];
+
+      for (let k = 0; k <= steps; k++) {
+        const sVal = startS + ((endS - startS) * k) / steps;
+        const sp = this.route.sampleRoadAtS(sVal);
+        const halfW = sp.roadHalfWidth * widthRatio;
+        const yVal = sp.y + 0.022;
+        pos.push(
+          sp.x + sp.lx * halfW, yVal, sp.z + sp.lz * halfW,
+          sp.x - sp.lx * halfW, yVal, sp.z - sp.lz * halfW
+        );
+        norm.push(0, 1, 0, 0, 1, 0);
+        uv.push(0, sVal * 0.2, 1, sVal * 0.2);
+        if (k < steps) {
+          const b = k * 2;
+          idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      const mat = new THREE.MeshLambertMaterial({
+        color: colorHex,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 1;
+      this.rootGroup.add(mesh);
+
+      let stripeCount = 0;
+      const interval = cp.stripeIntervalM ?? 2.6;
+      if (interval > 0.5) {
+        for (let sVal = startS + 1.2; sVal <= endS - 0.8; sVal += interval) {
+          const sp = this.route.sampleRoadAtS(sVal);
+          const barGeo = new THREE.PlaneGeometry(sp.width * 0.70, 0.30);
+          barGeo.rotateX(-Math.PI / 2);
+          const barMesh = new THREE.Mesh(barGeo, stripeMat);
+          barMesh.position.set(sp.x, sp.y + 0.025, sp.z);
+          barMesh.rotation.y = sp.heading;
+          barMesh.renderOrder = 2;
+          this.rootGroup.add(barMesh);
+          stripeCount++;
+        }
+      }
+
+      this.placedColoredPavements.push({
+        name: cp.name || 'カラー舗装',
+        startS,
+        endS,
+        color: colorHex,
+        widthRatio,
+        stripeCount,
+      });
+    }
+  }
+
   _addCrosswalkMesh(x, y, z, heading, width, length, name, whiteMat, isCustom = false) {
     const cwGroup = new THREE.Group();
     cwGroup.name = `crosswalk_${name}`;
@@ -1969,15 +2085,20 @@ export class WorldBuilder {
     for (const def of signalDefs) {
       const sp = def.signalSample;
 
-      // 信号機 3.5m 手前の白い停止線
-      const stopLineGeo = buildStopLineGeometry(this.route, def.stopLineS, 0.45);
+      // 信号機手前の白い停止線（fullStopLine 指定時は道路全幅描画）
+      const stopLineGeo = buildStopLineGeometry(this.route, def.stopLineS, 0.45, Boolean(def.fullStopLine));
       const stopLineMesh = new THREE.Mesh(stopLineGeo, stopLineMat);
       this.rootGroup.add(stopLineMesh);
 
-      // 進行方向左側の歩道端に信号柱を配置
+      // 進行方向左側の歩道端に信号柱を配置（signalVisualForwardOffsetM で正面奥へ配置可）
       const poleOff = -(sp.roadHalfWidth + 0.8);
+      const fwdOff = def.signalVisualForwardOffsetM || 0;
       const sg = new THREE.Group();
-      sg.position.set(sp.x + sp.rx * poleOff, sp.y + 0.16, sp.z + sp.rz * poleOff);
+      sg.position.set(
+        sp.x + sp.rx * poleOff + sp.tx * fwdOff,
+        sp.y + 0.16,
+        sp.z + sp.rz * poleOff + sp.tz * fwdOff
+      );
       sg.rotation.y = sp.heading;
 
       const pole = new THREE.Mesh(poleGeo, poleMat);
@@ -2302,13 +2423,15 @@ export class WorldBuilder {
       this.sunLight.target.updateMatrixWorld();
     }
 
-    // 信号機サイクル（青20s / 黄3s / 赤18s = 41s、同一交差点コントローラーで同期制御）
+    // 信号機サイクル（青20s / 黄3s / 赤18s = 41s、同一交差点コントローラーで同期／排他2相制御）
     const controllerStates = new Map();
     for (const tl of this.trafficLights) {
       const ctrlKey = `${tl.controllerId || tl.id}:${tl.phaseRole || 'main'}`;
       let evalRes = controllerStates.get(ctrlKey);
       if (!evalRes) {
-        evalRes = evaluateSignalCycle(elapsedSec, tl.phaseOffset);
+        evalRes = tl.isExclusiveTwoPhase
+          ? evaluateExclusiveSignalPhase(elapsedSec, tl.controllerPhaseOffset ?? tl.phaseOffset, tl.phaseRole || 'main')
+          : evaluateSignalCycle(elapsedSec, tl.phaseOffset);
         controllerStates.set(ctrlKey, evalRes);
       }
       const { state, cycleIndex } = evalRes;

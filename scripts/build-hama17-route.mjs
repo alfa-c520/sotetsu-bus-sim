@@ -304,8 +304,29 @@ const REAL_SIGNAL_SPECS = [
     groupId: 4,
     crossRoadName: '国際ゴルフ橋南側交差点（今井IC側道合流部）',
     passes: [
-      { direction: 'outbound', lat: 35.44360, lon: 139.56010, minRaw: 80, maxRaw: 155 },
-      { direction: 'inbound', lat: 35.44188, lon: 139.55961, minRaw: 425, maxRaw: 495 },
+      {
+        direction: 'outbound',
+        lat: 35.44192,
+        lon: 139.55967,
+        minRaw: 80,
+        maxRaw: 115,
+        stopLineOffsetM: 23.0,
+        fullStopLine: true,
+        skipAutoCrosswalk: true,
+        phaseRole: 'main',
+      },
+      {
+        direction: 'inbound',
+        lat: 35.44184,
+        lon: 139.55967,
+        minRaw: 468,
+        maxRaw: 485,
+        stopLineOffsetM: 2.5,
+        fullStopLine: true,
+        skipAutoCrosswalk: true,
+        signalVisualForwardOffsetM: 15.5,
+        phaseRole: 'cross',
+      },
     ],
   },
   {
@@ -1319,7 +1340,11 @@ async function main() {
         snapDistM: Number(bestDist.toFixed(2)),
         hasSignal: true,
       };
-      if (spec.skipAutoCrosswalk) entry.skipAutoCrosswalk = true;
+      if (spec.skipAutoCrosswalk || pass.skipAutoCrosswalk) entry.skipAutoCrosswalk = true;
+      if (Number.isFinite(pass.stopLineOffsetM)) entry.stopLineOffsetM = pass.stopLineOffsetM;
+      if (pass.fullStopLine) entry.fullStopLine = true;
+      if (Number.isFinite(pass.signalVisualForwardOffsetM)) entry.signalVisualForwardOffsetM = pass.signalVisualForwardOffsetM;
+      if (pass.phaseRole) entry.phaseRole = pass.phaseRole;
       intersections.push(entry);
     }
   }
@@ -1398,6 +1423,64 @@ async function main() {
     throw new Error('Failed to locate T-junction arms dynamically for East Totsuka customCrosswalks');
   }
 
+  const sampleWpAtS = (targetS) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (targetS >= a.s && targetS <= b.s) {
+        const span = Math.max(1e-5, b.s - a.s);
+        const t = (targetS - a.s) / span;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.max(1e-5, Math.hypot(dx, dz));
+        const tx = dx / len;
+        const tz = dz / len;
+        return {
+          x: a.x + dx * t,
+          y: a.y + (b.y - a.y) * t,
+          z: a.z + dz * t,
+          tx,
+          tz,
+          heading: Math.atan2(tx, tz),
+        };
+      }
+    }
+    return pts[0];
+  };
+
+  // 国際ゴルフ橋南側交差点：往路南西側流入部の横断歩道（停止線直前、道路幅いっぱい）
+  const golfOutSig = intersections.find((it) => it.intersectionGroupId === 4 && it.directionPass === 'outbound');
+  const golfInSig = intersections.find((it) => it.intersectionGroupId === 4 && it.directionPass === 'inbound');
+  if (!golfOutSig || !golfInSig) {
+    throw new Error('Missing outbound/inbound intersection entries for groupId 4');
+  }
+  const golfOutStopS = golfOutSig.s - (golfOutSig.stopLineOffsetM ?? 3.5);
+  const golfOutCwSp = sampleWpAtS(golfOutStopS + 3.8);
+  customCrosswalks.push({
+    name: '国際ゴルフ橋南側_南西側流入部（往路）',
+    x: Number(golfOutCwSp.x.toFixed(2)),
+    y: Number(golfOutCwSp.y.toFixed(3)),
+    z: Number(golfOutCwSp.z.toFixed(2)),
+    heading: Number(golfOutCwSp.heading.toFixed(5)),
+    roadTx: Number(golfOutCwSp.tx.toFixed(5)),
+    roadTz: Number(golfOutCwSp.tz.toFixed(5)),
+    width: 9.6,
+    length: 3.6,
+  });
+
+  // 国際ゴルフ橋南側交差点：復路ランプ出口停止線手前の赤いカラー舗装（減速帯）
+  const golfInStopS = golfInSig.s - (golfInSig.stopLineOffsetM ?? 3.5);
+  const coloredPavements = [
+    {
+      name: '国際ゴルフ橋南側_今井IC出口ランプ減速帯',
+      startS: Number((golfInStopS - 30.0).toFixed(2)),
+      endS: Number((golfInStopS - 1.5).toFixed(2)),
+      color: '#b83c32',
+      widthRatio: 0.88,
+      stripeIntervalM: 2.6,
+    },
+  ];
+
   const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts, plazaZones, rotaryExitXZ);
 
   const waypointsOut = pts.map((p) => {
@@ -1447,6 +1530,7 @@ async function main() {
       sideRoadCount: sideRoads.length,
       intersectionCount: intersections.length,
       customCrosswalkCount: customCrosswalks.length,
+      coloredPavementCount: coloredPavements.length,
       plazaZoneCount: plazaZones.length,
       busBayCount: busBays.length,
       kmlRawCount: rawCoords.length,
@@ -1467,6 +1551,7 @@ async function main() {
     busBays,
     plazaZones,
     customCrosswalks,
+    coloredPavements,
     waypoints: waypointsOut,
     intersections,
     sideRoads,
