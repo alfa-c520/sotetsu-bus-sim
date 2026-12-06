@@ -147,6 +147,16 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
   const parallelDotMin = options.parallelDotMin ?? 0.72;
   const minRouteGapM = options.minRouteGapM ?? 45.0;
   const cellSize = options.cellSize ?? 24.0;
+  const plazaZones = Array.isArray(options.plazaZones) ? options.plazaZones : [];
+
+  const isPointInPlaza = (px, pz, extraMargin = 0) => {
+    for (const z of plazaZones) {
+      if (!z) continue;
+      const r = (z.radius ?? 18.0) + extraMargin;
+      if (Math.hypot(px - z.x, pz - z.z) <= r) return true;
+    }
+    return false;
+  };
 
   const n = waypoints?.length || 0;
   const segCount = Math.max(0, n - 1);
@@ -208,8 +218,11 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
     allSegGrid.get(gKey).push(i);
 
     let duplicate = false;
+    const inProtectedPlaza =
+      plazaZones.length > 0 &&
+      (isPointInPlaza(mx, mz, 0) || isPointInPlaza(a.x, a.z, 0) || isPointInPlaza(b.x, b.z, 0));
 
-    if (!info.isExpressway && !info.isBridge) {
+    if (!info.isExpressway && !info.isBridge && !inProtectedPlaza) {
       for (let ox = -1; ox <= 1 && !duplicate; ox++) {
         for (let oz = -1; oz <= 1 && !duplicate; oz++) {
           const bucket = grid.get(`${gx + ox},${gz + oz}`);
@@ -299,6 +312,7 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
   };
 
   const isPointOnAnyRoad = (px, pz, extraMargin = 0.65) => {
+    if (isPointInPlaza(px, pz, extraMargin)) return true;
     const gx = Math.floor(px / cellSize);
     const gz = Math.floor(pz / cellSize);
     for (let ox = -1; ox <= 1; ox++) {
@@ -378,6 +392,33 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
     }
   }
 
+  for (const pz of plazaZones) {
+    if (!pz) continue;
+    const r = pz.radius ?? 18.0;
+    const yVal = pz.y ?? 0;
+    const ringPts = [];
+    for (let k = 0; k < 24; k++) {
+      const ang = (k / 24) * Math.PI * 2;
+      ringPts.push({
+        x: pz.x + r * Math.cos(ang),
+        z: pz.z + r * Math.sin(ang),
+        y: yVal,
+      });
+    }
+    const hull = computeConvexHull2D(ringPts);
+    if (hull.length >= 3) {
+      junctionPads.push({
+        hull,
+        centerX: pz.x,
+        centerZ: pz.z,
+        avgY: yVal,
+        radius: r,
+        isPlazaZone: true,
+        name: pz.name || '広場',
+      });
+    }
+  }
+
   const isEdgePointInAnyPad = (px, pz) =>
     junctionPads.some((pad) => pointInConvexPolygon2D(px, pz, pad.hull, 0.35));
 
@@ -428,20 +469,23 @@ export function computeUniqueRoadSegmentMask(waypoints, options = {}) {
       if (
         isPointOnOtherRoad(lxMid, lzMid, sAt, 0.9) ||
         isPointOnOtherRoad(lxCurb, lzCurb, sAt, 0.45) ||
-        isEdgePointInAnyPad(lxEdge, lzEdge)
+        isEdgePointInAnyPad(lxEdge, lzEdge) ||
+        isPointInPlaza(lxEdge, lzEdge, 0.5)
       ) {
         leftBlocked = true;
       }
       if (
         isPointOnOtherRoad(rxMid, rzMid, sAt, 0.9) ||
         isPointOnOtherRoad(rxCurb, rzCurb, sAt, 0.45) ||
-        isEdgePointInAnyPad(rxEdge, rzEdge)
+        isEdgePointInAnyPad(rxEdge, rzEdge) ||
+        isPointInPlaza(rxEdge, rzEdge, 0.5)
       ) {
         rightBlocked = true;
       }
       if (
         isPointOnOtherRoad(px, pz, sAt, 0.8) ||
-        (t === 0.5 && isEdgePointInAnyPad(px, pz))
+        (t === 0.5 && isEdgePointInAnyPad(px, pz)) ||
+        isPointInPlaza(px, pz, 0.5)
       ) {
         centerBlocked = true;
       }
@@ -544,6 +588,10 @@ export function filterOverlappingSideRoads(sideRoads, waypoints, options = {}) {
   for (const sr of sideRoads) {
     const pts = sr?.points;
     if (!pts || pts.length < 2) continue;
+    if (sr.preserve === true) {
+      out.push(sr);
+      continue;
+    }
 
     let currentRun = [];
     const flushRun = () => {
@@ -1154,7 +1202,9 @@ export class WorldBuilder {
     const pts = this.route.waypoints;
     if (pts.length < 2) return;
 
-    const roadMask = computeUniqueRoadSegmentMask(pts);
+    const roadMask = computeUniqueRoadSegmentMask(pts, {
+      plazaZones: this.route.raw?.plazaZones || [],
+    });
     this.roadMask = roadMask;
     this.route.setDrivablePolygons(roadMask.junctionPads);
 

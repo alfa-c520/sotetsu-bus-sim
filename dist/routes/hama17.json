@@ -15,11 +15,12 @@
     "totalLength": 10128.28,
     "stopCount": 14,
     "waypointCount": 2544,
-    "buildingCount": 179,
-    "sideRoadCount": 1,
-    "intersectionCount": 6,
+    "buildingCount": 178,
+    "sideRoadCount": 2,
+    "intersectionCount": 10,
+    "plazaZoneCount": 1,
     "busBayCount": 4,
-    "generatedAt": "2026-12-06T13:07:00.315Z",
+    "generatedAt": "2026-12-06T13:53:05.827Z",
     "elevationFiltered": true,
     "maxAllowedGrade": 0.08,
     "maxGradePct": 6.58,
@@ -308,6 +309,17 @@
       "totalLengthM": 45,
       "taperM": 15,
       "pocketM": 15
+    }
+  ],
+  "plazaZones": [
+    {
+      "name": "東戸塚駅西口ロータリー出入口交差点",
+      "lat": 35.43091,
+      "lon": 139.55533,
+      "x": -5954,
+      "y": 0,
+      "z": 3889.5,
+      "radius": 18
     }
   ],
   "waypoints": [
@@ -45259,61 +45271,220 @@
   ],
   "intersections": [
     {
-      "s": 307.27,
-      "x": -6009.62,
-      "y": 3.08,
-      "z": 3693.71,
-      "waypointIndex": 79,
-      "crossRoadName": "品濃町交差点",
+      "s": 93.82,
+      "x": -5949.96,
+      "y": 0,
+      "z": 3889.36,
+      "lat": 35.430911,
+      "lon": 139.555375,
+      "waypointIndex": 25,
+      "crossRoadName": "東戸塚駅西口ロータリー出入口交差点",
+      "intersectionGroupId": 1,
+      "directionPass": "outbound",
+      "snapDistM": 4.04,
       "hasSignal": true
     },
     {
-      "s": 1150.92,
-      "x": -5808.86,
-      "y": 12.682,
-      "z": 2904.25,
-      "waypointIndex": 290,
-      "crossRoadName": "品濃坂下交差点",
+      "s": 211.27,
+      "x": -5960.08,
+      "y": 1.427,
+      "z": 3775.74,
+      "lat": 35.431932,
+      "lon": 139.555263,
+      "waypointIndex": 55,
+      "crossRoadName": "戸塚消防署東戸塚出張所前交差点（LINKS東戸塚西側）",
+      "intersectionGroupId": 2,
+      "directionPass": "outbound",
+      "snapDistM": 1.48,
       "hasSignal": true
     },
     {
-      "s": 3834.06,
-      "x": -4090.23,
-      "y": 17.455,
-      "z": 1388.54,
-      "waypointIndex": 964,
-      "crossRoadName": "富士見橋東交差点",
+      "s": 722.96,
+      "x": -5965.17,
+      "y": 10.045,
+      "z": 3296.51,
+      "lat": 35.436237,
+      "lon": 139.555207,
+      "waypointIndex": 183,
+      "crossRoadName": "品濃橋交差点",
+      "intersectionGroupId": 3,
+      "directionPass": "outbound",
+      "snapDistM": 1.48,
       "hasSignal": true
     },
     {
-      "s": 4734.68,
-      "x": -3369.92,
-      "y": 5.854,
-      "z": 983.85,
-      "waypointIndex": 1190,
-      "crossRoadName": "保土ケ谷公園入口交差点",
+      "s": 1705.69,
+      "x": -5522.89,
+      "y": 7.556,
+      "z": 2477.45,
+      "lat": 35.443595,
+      "lon": 139.560085,
+      "waypointIndex": 429,
+      "crossRoadName": "国際ゴルフ橋南側交差点（今井IC側道合流部）",
+      "intersectionGroupId": 4,
+      "directionPass": "outbound",
+      "snapDistM": 1.49,
       "hasSignal": true
     },
     {
-      "s": 9032.76,
-      "x": -5809.03,
-      "y": 12.682,
-      "z": 2904.46,
-      "waypointIndex": 2268,
-      "crossRoadName": "川上町側道交差点",
+      "s": 3849.75,
+      "x": -4076.12,
+      "y": 17.323,
+      "z": 1382.46,
+      "lat": 35.453431,
+      "lon": 139.576042,
+      "waypointIndex": 968,
+      "crossRoadName": "藤塚インター交差点（川島岩間線交差部）",
+      "intersectionGroupId": 5,
+      "directionPass": "outbound",
+      "snapDistM": 0.24,
       "hasSignal": true
     },
     {
-      "s": 9816.43,
-      "x": -6037.44,
-      "y": 4.212,
-      "z": 3641.14,
-      "waypointIndex": 2464,
-      "crossRoadName": "東戸塚駅前西口入口",
+      "s": 5271.79,
+      "x": -2976.15,
+      "y": -3.835,
+      "z": 621.2,
+      "lat": 35.46027,
+      "lon": 139.588174,
+      "waypointIndex": 1325,
+      "crossRoadName": "横浜新道星川入口交差点（星川IC・星川ランプ折り返し部）",
+      "intersectionGroupId": 6,
+      "directionPass": "outbound",
+      "snapDistM": 4.14,
+      "hasSignal": true
+    },
+    {
+      "s": 8694.38,
+      "x": -5565.64,
+      "y": 12.501,
+      "z": 2671.63,
+      "lat": 35.44185,
+      "lon": 139.559613,
+      "waypointIndex": 2183,
+      "crossRoadName": "国際ゴルフ橋南側交差点（今井IC側道合流部）",
+      "intersectionGroupId": 4,
+      "directionPass": "inbound",
+      "snapDistM": 3.32,
+      "hasSignal": true
+    },
+    {
+      "s": 9460.72,
+      "x": -5965.23,
+      "y": 10.045,
+      "z": 3296.78,
+      "lat": 35.436235,
+      "lon": 139.555206,
+      "waypointIndex": 2375,
+      "crossRoadName": "品濃橋交差点",
+      "intersectionGroupId": 3,
+      "directionPass": "inbound",
+      "snapDistM": 1.75,
+      "hasSignal": true
+    },
+    {
+      "s": 9972.42,
+      "x": -5959.96,
+      "y": 1.427,
+      "z": 3775.98,
+      "lat": 35.43193,
+      "lon": 139.555264,
+      "waypointIndex": 2503,
+      "crossRoadName": "戸塚消防署東戸塚出張所前交差点（LINKS東戸塚西側）",
+      "intersectionGroupId": 2,
+      "directionPass": "inbound",
+      "snapDistM": 1.21,
+      "hasSignal": true
+    },
+    {
+      "s": 10082.08,
+      "x": -5944.95,
+      "y": 0,
+      "z": 3882.02,
+      "lat": 35.430977,
+      "lon": 139.55543,
+      "waypointIndex": 2531,
+      "crossRoadName": "東戸塚駅西口ロータリー出入口交差点",
+      "intersectionGroupId": 1,
+      "directionPass": "inbound",
+      "snapDistM": 11.74,
       "hasSignal": true
     }
   ],
   "sideRoads": [
+    {
+      "name": "東戸塚駅西口ロータリー外周接続",
+      "width": 9,
+      "highway": "secondary",
+      "preserve": true,
+      "points": [
+        {
+          "x": -5907.13,
+          "y": 0,
+          "z": 3900.63
+        },
+        {
+          "x": -5904.13,
+          "y": 0,
+          "z": 3900.63
+        },
+        {
+          "x": -5901.15,
+          "y": 0,
+          "z": 3901.14
+        },
+        {
+          "x": -5898.78,
+          "y": 0,
+          "z": 3902.55
+        },
+        {
+          "x": -5897.03,
+          "y": 0,
+          "z": 3904.7
+        },
+        {
+          "x": -5895.86,
+          "y": 0,
+          "z": 3907.41
+        },
+        {
+          "x": -5895.27,
+          "y": 0,
+          "z": 3910.52
+        },
+        {
+          "x": -5895.25,
+          "y": 0,
+          "z": 3913.87
+        },
+        {
+          "x": -5895.78,
+          "y": 0,
+          "z": 3917.28
+        },
+        {
+          "x": -5896.84,
+          "y": 0,
+          "z": 3920.59
+        },
+        {
+          "x": -5898.42,
+          "y": 0,
+          "z": 3923.63
+        },
+        {
+          "x": -5900.51,
+          "y": 0,
+          "z": 3926.24
+        },
+        {
+          "x": -5902.63,
+          "y": 0,
+          "z": 3928.36
+        }
+      ]
+    },
     {
       "name": "東戸塚駅西口駅前通り",
       "width": 11,
@@ -45367,16 +45538,6 @@
       "h": 7.5,
       "rot": 2.8688,
       "style": 4
-    },
-    {
-      "x": -5968.82,
-      "y": 0,
-      "z": 3887.79,
-      "w": 17.6,
-      "d": 9,
-      "h": 17.1,
-      "rot": -3.0701,
-      "style": 1
     },
     {
       "x": -5962.95,

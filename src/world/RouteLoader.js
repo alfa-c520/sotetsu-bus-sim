@@ -437,6 +437,39 @@ export class RouteLoader {
         registerSeg(pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z, halfW);
       }
     }
+
+    if (Array.isArray(this.raw.plazaZones) && this.raw.plazaZones.length > 0) {
+      const initialPolys = [];
+      for (const pz of this.raw.plazaZones) {
+        if (!pz) continue;
+        const r = pz.radius ?? 18.0;
+        const yVal = pz.y ?? 0;
+        const ringPts = [];
+        for (let k = 0; k < 24; k++) {
+          const ang = (k / 24) * Math.PI * 2;
+          ringPts.push({
+            x: pz.x + r * Math.cos(ang),
+            z: pz.z + r * Math.sin(ang),
+            y: yVal,
+          });
+        }
+        const hull = computeConvexHull2D(ringPts);
+        if (hull.length >= 3) {
+          initialPolys.push({
+            hull,
+            centerX: pz.x,
+            centerZ: pz.z,
+            avgY: yVal,
+            radius: r,
+            isPlazaZone: true,
+            name: pz.name || '広場',
+          });
+        }
+      }
+      if (initialPolys.length > 0) {
+        this.drivablePolygons = initialPolys;
+      }
+    }
   }
 
   setDrivablePolygons(polygons) {

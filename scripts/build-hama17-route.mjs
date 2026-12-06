@@ -513,9 +513,53 @@ function enforceGradeClampAndSnapReturn(pts, baseElevation) {
   }
 }
 
-function buildSideRoadsAndBuildings(wps) {
+function buildSideRoadsAndBuildings(wps, plazaZones = []) {
   const sideRoads = [];
   const totsukaStart = wps[0];
+  const totsukaEnd = wps[wps.length - 1];
+
+  // 降車場終端(35.43081, 139.55588)から乗り場始点(35.43058, 139.55592)へ連続接続するロータリー外周ループ
+  const rotaryLoopPts = [];
+  if (totsukaStart && totsukaEnd) {
+    const overlapDist = 3.0;
+    const ctrlDist = 11.0;
+    const p0 = { x: totsukaEnd.x, z: totsukaEnd.z };
+    const p1 = { x: totsukaEnd.x + totsukaEnd.tx * ctrlDist, z: totsukaEnd.z + totsukaEnd.tz * ctrlDist };
+    const p2 = { x: totsukaStart.x - totsukaStart.tx * ctrlDist, z: totsukaStart.z - totsukaStart.tz * ctrlDist };
+    const p3 = { x: totsukaStart.x, z: totsukaStart.z };
+
+    rotaryLoopPts.push({
+      x: Number((totsukaEnd.x - totsukaEnd.tx * overlapDist).toFixed(2)),
+      y: totsukaEnd.y,
+      z: Number((totsukaEnd.z - totsukaEnd.tz * overlapDist).toFixed(2)),
+    });
+    const steps = 10;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const u = 1 - t;
+      const bx = u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x;
+      const bz = u * u * u * p0.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * p3.z;
+      rotaryLoopPts.push({
+        x: Number(bx.toFixed(2)),
+        y: Number((totsukaEnd.y * (1 - t) + totsukaStart.y * t).toFixed(3)),
+        z: Number(bz.toFixed(2)),
+      });
+    }
+    rotaryLoopPts.push({
+      x: Number((totsukaStart.x + totsukaStart.tx * overlapDist).toFixed(2)),
+      y: totsukaStart.y,
+      z: Number((totsukaStart.z + totsukaStart.tz * overlapDist).toFixed(2)),
+    });
+
+    sideRoads.push({
+      name: '東戸塚駅西口ロータリー外周接続',
+      width: 9.0,
+      highway: 'secondary',
+      preserve: true,
+      points: rotaryLoopPts,
+    });
+  }
+
   sideRoads.push({
     name: '東戸塚駅西口駅前通り',
     width: 11.0,
@@ -545,6 +589,8 @@ function buildSideRoadsAndBuildings(wps) {
 
       if (expresswayPts.some((ep) => Math.hypot(ep.x - bx, ep.z - bz) < 34.0)) continue;
       if (bridgePts.some((bp) => Math.hypot(bp.x - bx, bp.z - bz) < 20.0)) continue;
+      if (plazaZones.some((pz) => Math.hypot(pz.x - bx, pz.z - bz) < (pz.radius || 18.0) + bD * 0.6 + 3.0)) continue;
+      if (rotaryLoopPts.some((rp) => Math.hypot(rp.x - bx, rp.z - bz) < 7.5 + bD * 0.55)) continue;
 
       let nearRoad = false;
       for (let k = 0; k < wps.length; k += 2) {
@@ -718,40 +764,119 @@ async function main() {
     if (Math.abs(g) > maxGrade) maxGrade = Math.abs(g);
   }
 
-  const rawSignalTargets = [
-    { rawIdx: 42, crossRoadName: '品濃町交差点' },
-    { rawIdx: 76, crossRoadName: '品濃坂下交差点' },
-    { rawIdx: 278, crossRoadName: '富士見橋東交差点' },
-    { rawIdx: 356, crossRoadName: '保土ケ谷公園入口交差点' },
-    { rawIdx: 492, crossRoadName: '川上町側道交差点' },
-    { rawIdx: 522, crossRoadName: '東戸塚駅前西口入口' },
+  const rotaryExitXZ = latLonToXZ(35.43091, 139.55533);
+  const plazaZones = [
+    {
+      name: '東戸塚駅西口ロータリー出入口交差点',
+      lat: 35.43091,
+      lon: 139.55533,
+      x: Number(rotaryExitXZ.x.toFixed(2)),
+      y: 0,
+      z: Number(rotaryExitXZ.z.toFixed(2)),
+      radius: 18.0,
+    },
   ];
-  const intersections = rawSignalTargets
-    .map((sig) => {
-      let bestIdx = 0;
-      let bestDiff = Infinity;
+
+  // 実在する6箇所の信号付き交差点のみを配置（往復通過する4箇所は往路・復路両方向エントリ、片道2箇所は単方向エントリ）
+  const REAL_SIGNAL_SPECS = [
+    {
+      groupId: 1,
+      crossRoadName: '東戸塚駅西口ロータリー出入口交差点',
+      lat: 35.43091,
+      lon: 139.55533,
+      passes: [
+        { direction: 'outbound', minRaw: 0, maxRaw: 40 },
+        { direction: 'inbound', minRaw: 510, maxRaw: 560 },
+      ],
+    },
+    {
+      groupId: 2,
+      crossRoadName: '戸塚消防署東戸塚出張所前交差点（LINKS東戸塚西側）',
+      lat: 35.43192,
+      lon: 139.55527,
+      passes: [
+        { direction: 'outbound', minRaw: 10, maxRaw: 65 },
+        { direction: 'inbound', minRaw: 495, maxRaw: 545 },
+      ],
+    },
+    {
+      groupId: 3,
+      crossRoadName: '品濃橋交差点',
+      lat: 35.43625,
+      lon: 139.55521,
+      passes: [
+        { direction: 'outbound', minRaw: 40, maxRaw: 105 },
+        { direction: 'inbound', minRaw: 465, maxRaw: 525 },
+      ],
+    },
+    {
+      groupId: 4,
+      crossRoadName: '国際ゴルフ橋南側交差点（今井IC側道合流部）',
+      passes: [
+        { direction: 'outbound', lat: 35.44360, lon: 139.56010, minRaw: 80, maxRaw: 155 },
+        { direction: 'inbound', lat: 35.44188, lon: 139.55961, minRaw: 425, maxRaw: 495 },
+      ],
+    },
+    {
+      groupId: 5,
+      crossRoadName: '藤塚インター交差点（川島岩間線交差部）',
+      lat: 35.45343,
+      lon: 139.57604,
+      passes: [{ direction: 'outbound', minRaw: 220, maxRaw: 310 }],
+    },
+    {
+      groupId: 6,
+      crossRoadName: '横浜新道星川入口交差点（星川IC・星川ランプ折り返し部）',
+      lat: 35.46027,
+      lon: 139.58822,
+      passes: [{ direction: 'outbound', minRaw: 320, maxRaw: 392 }],
+    },
+  ];
+
+  const intersections = [];
+  for (const spec of REAL_SIGNAL_SPECS) {
+    for (const pass of spec.passes) {
+      const targetLat = pass.lat ?? spec.lat;
+      const targetLon = pass.lon ?? spec.lon;
+      const targetXZ = latLonToXZ(targetLat, targetLon);
+      let bestIdx = -1;
+      let bestDist = Infinity;
       for (let i = 0; i < pts.length; i++) {
-        const diff = Math.abs(pts[i].rawIdxFloat - sig.rawIdx);
-        if (diff < bestDiff) {
-          bestDiff = diff;
+        const w = pts[i];
+        if (w.rawIdx < pass.minRaw || w.rawIdx > pass.maxRaw) continue;
+        if ((w.isExpressway && !w.isRamp) || w.isBridge) continue;
+        const d = Math.hypot(w.x - targetXZ.x, w.z - targetXZ.z);
+        if (d < bestDist) {
+          bestDist = d;
           bestIdx = i;
         }
       }
+      if (bestIdx < 0) {
+        throw new Error(
+          `Could not match signal #${spec.groupId} (${spec.crossRoadName} - ${pass.direction}) in rawIdx [${pass.minRaw}..${pass.maxRaw}]`
+        );
+      }
       const w = pts[bestIdx];
-      if (w.isExpressway || w.isBridge) return null;
-      return {
+      const { lat, lon } = xzToLatLon(w.x, w.z);
+      intersections.push({
         s: Number(w.s.toFixed(2)),
         x: Number(w.x.toFixed(2)),
         y: Number(w.y.toFixed(3)),
         z: Number(w.z.toFixed(2)),
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
         waypointIndex: bestIdx,
-        crossRoadName: sig.crossRoadName,
+        crossRoadName: spec.crossRoadName,
+        intersectionGroupId: spec.groupId,
+        directionPass: pass.direction,
+        snapDistM: Number(bestDist.toFixed(2)),
         hasSignal: true,
-      };
-    })
-    .filter(Boolean);
+      });
+    }
+  }
+  intersections.sort((a, b) => a.s - b.s);
 
-  const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts);
+  const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts, plazaZones);
 
   const waypointsOut = pts.map((p) => {
     const obj = {
@@ -798,6 +923,7 @@ async function main() {
       buildingCount: buildings.length,
       sideRoadCount: sideRoads.length,
       intersectionCount: intersections.length,
+      plazaZoneCount: plazaZones.length,
       busBayCount: busBays.length,
       generatedAt: new Date().toISOString(),
       elevationFiltered: true,
@@ -808,6 +934,7 @@ async function main() {
     },
     stops,
     busBays,
+    plazaZones,
     waypoints: waypointsOut,
     intersections,
     sideRoads,
@@ -816,8 +943,13 @@ async function main() {
 
   await fs.writeFile(OUTPUT_PATH, JSON.stringify(output, null, 2), 'utf-8');
   console.log(
-    `Generated ${OUTPUT_PATH}: totalLen=${output.meta.totalLength}m, wps=${waypointsOut.length}, stops=${stops.length}, busBays=${busBays.length}, folds=${finalFolds}, maxGrade=${output.meta.maxGradePct}%`
+    `Generated ${OUTPUT_PATH}: totalLen=${output.meta.totalLength}m, wps=${waypointsOut.length}, stops=${stops.length}, signals=${intersections.length}, busBays=${busBays.length}, folds=${finalFolds}, maxGrade=${output.meta.maxGradePct}%`
   );
+  intersections.forEach((sig) => {
+    console.log(
+      `  Signal #${sig.intersectionGroupId} (${sig.directionPass}): ${sig.crossRoadName} (s=${sig.s}m, snapDist=${sig.snapDistM}m)`
+    );
+  });
   stops.forEach((st, idx) => {
     console.log(
       `  Stop ${String(idx + 1).padStart(2)}: ${st.name} (s=${st.s}m, y=${st.y}m, bay=${Boolean(st.isBusBay)}, lat=${st.lat}, lon=${st.lon})`
