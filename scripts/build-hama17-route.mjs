@@ -513,10 +513,32 @@ function enforceGradeClampAndSnapReturn(pts, baseElevation) {
   }
 }
 
-function buildSideRoadsAndBuildings(wps, plazaZones = []) {
+function buildSideRoadsAndBuildings(wps, plazaZones = [], rotaryExitXZ = null) {
   const sideRoads = [];
   const totsukaStart = wps[0];
   const totsukaEnd = wps[wps.length - 1];
+
+  // 南西側幹線道路（T字路の南西方向への連続路面）
+  const swStubPts = [];
+  if (rotaryExitXZ) {
+    const swLen = Math.hypot(-0.58, 0.815);
+    const swTx = -0.58 / swLen;
+    const swTz = 0.815 / swLen;
+    for (let dist = 0; dist <= 55; dist += 11) {
+      swStubPts.push({
+        x: Number((rotaryExitXZ.x + swTx * dist).toFixed(2)),
+        y: 0,
+        z: Number((rotaryExitXZ.z + swTz * dist).toFixed(2)),
+      });
+    }
+    sideRoads.push({
+      name: '東戸塚駅西口幹線道路（南西側）',
+      width: 10.5,
+      highway: 'secondary',
+      preserve: true,
+      points: swStubPts,
+    });
+  }
 
   // 降車場終端(35.43081, 139.55588)から乗り場始点(35.43058, 139.55592)へ連続接続するロータリー外周ループ
   const rotaryLoopPts = [];
@@ -591,6 +613,7 @@ function buildSideRoadsAndBuildings(wps, plazaZones = []) {
       if (bridgePts.some((bp) => Math.hypot(bp.x - bx, bp.z - bz) < 20.0)) continue;
       if (plazaZones.some((pz) => Math.hypot(pz.x - bx, pz.z - bz) < (pz.radius || 18.0) + bD * 0.6 + 3.0)) continue;
       if (rotaryLoopPts.some((rp) => Math.hypot(rp.x - bx, rp.z - bz) < 7.5 + bD * 0.55)) continue;
+      if (swStubPts.some((sp) => Math.hypot(sp.x - bx, sp.z - bz) < 7.5 + bD * 0.55)) continue;
 
       let nearRoad = false;
       for (let k = 0; k < wps.length; k += 2) {
@@ -784,6 +807,7 @@ async function main() {
       crossRoadName: '東戸塚駅西口ロータリー出入口交差点',
       lat: 35.43091,
       lon: 139.55533,
+      skipAutoCrosswalk: true,
       passes: [
         { direction: 'outbound', minRaw: 0, maxRaw: 40 },
         { direction: 'inbound', minRaw: 510, maxRaw: 560 },
@@ -858,7 +882,7 @@ async function main() {
       }
       const w = pts[bestIdx];
       const { lat, lon } = xzToLatLon(w.x, w.z);
-      intersections.push({
+      const entry = {
         s: Number(w.s.toFixed(2)),
         x: Number(w.x.toFixed(2)),
         y: Number(w.y.toFixed(3)),
@@ -871,12 +895,68 @@ async function main() {
         directionPass: pass.direction,
         snapDistM: Number(bestDist.toFixed(2)),
         hasSignal: true,
-      });
+      };
+      if (spec.skipAutoCrosswalk) entry.skipAutoCrosswalk = true;
+      intersections.push(entry);
     }
   }
   intersections.sort((a, b) => a.s - b.s);
 
-  const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts, plazaZones);
+  // 東戸塚駅西口ロータリー出入口T字交差点の直角3本横断歩道（①北側・②南西側・③東側）
+  const normalizeDir = (dx, dz) => {
+    const l = Math.hypot(dx, dz) || 1;
+    return { tx: dx / l, tz: dz / l };
+  };
+  const customCrosswalks = [];
+  if (pts.length > 40) {
+    // ① 北側（消防署方面）
+    const wNorthOut = pts[29];
+    const wNorthIn = pts[pts.length - 16];
+    const northAxis = normalizeDir(pts[32].x - pts[28].x, pts[32].z - pts[28].z);
+    customCrosswalks.push({
+      name: '東戸塚駅西口T字_北側（消防署方面）',
+      x: Number(((wNorthOut.x + wNorthIn.x) * 0.5).toFixed(2)),
+      y: 0,
+      z: Number(((wNorthOut.z + wNorthIn.z) * 0.5).toFixed(2)),
+      heading: Number(Math.atan2(northAxis.tx, northAxis.tz).toFixed(5)),
+      roadTx: Number(northAxis.tx.toFixed(5)),
+      roadTz: Number(northAxis.tz.toFixed(5)),
+      width: 10.0,
+      length: 3.6,
+    });
+
+    // ② 南西側（幹線道路側）
+    const swAxis = normalizeDir(-0.58, 0.815);
+    customCrosswalks.push({
+      name: '東戸塚駅西口T字_南西側（幹線道路側）',
+      x: Number((rotaryExitXZ.x + swAxis.tx * 14.0).toFixed(2)),
+      y: 0,
+      z: Number((rotaryExitXZ.z + swAxis.tz * 14.0).toFixed(2)),
+      heading: Number(Math.atan2(swAxis.tx, swAxis.tz).toFixed(5)),
+      roadTx: Number(swAxis.tx.toFixed(5)),
+      roadTz: Number(swAxis.tz.toFixed(5)),
+      width: 10.0,
+      length: 3.6,
+    });
+
+    // ③ 東側（ロータリー出入口側）
+    const wEastOut = pts[22];
+    const wEastIn = pts[pts.length - 11];
+    const eastAxis = normalizeDir(-wEastOut.tx + wEastIn.tx, -wEastOut.tz + wEastIn.tz);
+    customCrosswalks.push({
+      name: '東戸塚駅西口T字_東側（ロータリー出入口）',
+      x: Number(((wEastOut.x + wEastIn.x) * 0.5).toFixed(2)),
+      y: 0,
+      z: Number(((wEastOut.z + wEastIn.z) * 0.5).toFixed(2)),
+      heading: Number(Math.atan2(eastAxis.tx, eastAxis.tz).toFixed(5)),
+      roadTx: Number(eastAxis.tx.toFixed(5)),
+      roadTz: Number(eastAxis.tz.toFixed(5)),
+      width: 15.0,
+      length: 3.6,
+    });
+  }
+
+  const { sideRoads, buildings } = buildSideRoadsAndBuildings(pts, plazaZones, rotaryExitXZ);
 
   const waypointsOut = pts.map((p) => {
     const obj = {
@@ -923,6 +1003,7 @@ async function main() {
       buildingCount: buildings.length,
       sideRoadCount: sideRoads.length,
       intersectionCount: intersections.length,
+      customCrosswalkCount: customCrosswalks.length,
       plazaZoneCount: plazaZones.length,
       busBayCount: busBays.length,
       generatedAt: new Date().toISOString(),
@@ -935,6 +1016,7 @@ async function main() {
     stops,
     busBays,
     plazaZones,
+    customCrosswalks,
     waypoints: waypointsOut,
     intersections,
     sideRoads,

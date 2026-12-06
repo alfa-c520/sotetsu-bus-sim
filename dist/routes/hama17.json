@@ -16,11 +16,12 @@
     "stopCount": 14,
     "waypointCount": 2544,
     "buildingCount": 178,
-    "sideRoadCount": 2,
+    "sideRoadCount": 3,
     "intersectionCount": 10,
+    "customCrosswalkCount": 3,
     "plazaZoneCount": 1,
     "busBayCount": 4,
-    "generatedAt": "2026-12-06T13:53:05.827Z",
+    "generatedAt": "2026-12-06T14:25:28.038Z",
     "elevationFiltered": true,
     "maxAllowedGrade": 0.08,
     "maxGradePct": 6.58,
@@ -320,6 +321,41 @@
       "y": 0,
       "z": 3889.5,
       "radius": 18
+    }
+  ],
+  "customCrosswalks": [
+    {
+      "name": "東戸塚駅西口T字_北側（消防署方面）",
+      "x": -5947.56,
+      "y": 0,
+      "z": 3874.29,
+      "heading": 2.87005,
+      "roadTx": 0.26822,
+      "roadTz": -0.96336,
+      "width": 10,
+      "length": 3.6
+    },
+    {
+      "name": "東戸塚駅西口T字_南西側（幹線道路側）",
+      "x": -5962.12,
+      "y": 0,
+      "z": 3900.91,
+      "heading": -0.61851,
+      "roadTx": -0.57982,
+      "roadTz": 0.81475,
+      "width": 10,
+      "length": 3.6
+    },
+    {
+      "name": "東戸塚駅西口T字_東側（ロータリー出入口）",
+      "x": -5941.01,
+      "y": 0,
+      "z": 3891.55,
+      "heading": 0.97932,
+      "roadTx": 0.83012,
+      "roadTz": 0.55759,
+      "width": 15,
+      "length": 3.6
     }
   ],
   "waypoints": [
@@ -45282,7 +45318,8 @@
       "intersectionGroupId": 1,
       "directionPass": "outbound",
       "snapDistM": 4.04,
-      "hasSignal": true
+      "hasSignal": true,
+      "skipAutoCrosswalk": true
     },
     {
       "s": 211.27,
@@ -45408,10 +45445,49 @@
       "intersectionGroupId": 1,
       "directionPass": "inbound",
       "snapDistM": 11.74,
-      "hasSignal": true
+      "hasSignal": true,
+      "skipAutoCrosswalk": true
     }
   ],
   "sideRoads": [
+    {
+      "name": "東戸塚駅西口幹線道路（南西側）",
+      "width": 10.5,
+      "highway": "secondary",
+      "preserve": true,
+      "points": [
+        {
+          "x": -5954,
+          "y": 0,
+          "z": 3889.5
+        },
+        {
+          "x": -5960.38,
+          "y": 0,
+          "z": 3898.47
+        },
+        {
+          "x": -5966.76,
+          "y": 0,
+          "z": 3907.43
+        },
+        {
+          "x": -5973.13,
+          "y": 0,
+          "z": 3916.39
+        },
+        {
+          "x": -5979.51,
+          "y": 0,
+          "z": 3925.35
+        },
+        {
+          "x": -5985.89,
+          "y": 0,
+          "z": 3934.31
+        }
+      ]
+    },
     {
       "name": "東戸塚駅西口ロータリー外周接続",
       "width": 9,

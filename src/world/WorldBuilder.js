@@ -973,6 +973,7 @@ export function buildWideTerrainData(polylines, sideRoads = [], cellPitch = 40.0
 
 export const SIGNAL_CYCLE = { green: 20.0, yellow: 3.0, red: 18.0, total: 41.0 };
 export const STOP_LINE_OFFSET_M = 3.5;
+export const SIGNAL_SYNC_RADIUS_M = 25.0;
 
 export function evaluateSignalCycle(elapsedSec, phaseOffset = 0, cycle = SIGNAL_CYCLE) {
   const shifted = elapsedSec + phaseOffset;
@@ -1018,6 +1019,7 @@ export function buildStopLineGeometry(routeLoader, stopLineS, lineThickness = 0.
 export function buildTrafficSignalDefinitions(routeLoader) {
   const ints = routeLoader.raw.intersections || [];
   const defs = [];
+  const controllers = [];
   let signalIdx = 0;
 
   for (let idx = 0; idx < ints.length; idx++) {
@@ -1029,10 +1031,46 @@ export function buildTrafficSignalDefinitions(routeLoader) {
     const signalS = proj.s;
     const stopLineS = Math.max(0.5, signalS - STOP_LINE_OFFSET_M);
     const stopSp = routeLoader.sampleRoadAtS(stopLineS);
-    const phaseOffset = (signalIdx * 13.0) % SIGNAL_CYCLE.total;
+
+    let ctrl = null;
+    for (const c of controllers) {
+      if (Math.hypot(proj.x - c.anchorX, proj.z - c.anchorZ) <= SIGNAL_SYNC_RADIUS_M) {
+        ctrl = c;
+        break;
+      }
+    }
+
+    let phaseRole = 'main';
+    let phaseOffset;
+    if (ctrl) {
+      const absDot = Math.abs(proj.tx * ctrl.mainTx + proj.tz * ctrl.mainTz);
+      if (absDot >= 0.45) {
+        phaseRole = 'main';
+        phaseOffset = ctrl.phaseOffset;
+      } else {
+        phaseRole = 'cross';
+        phaseOffset = (ctrl.phaseOffset + SIGNAL_CYCLE.green + SIGNAL_CYCLE.yellow) % SIGNAL_CYCLE.total;
+      }
+    } else {
+      const ctrlIdx = controllers.length;
+      const baseOffset = (ctrlIdx * 13.0) % SIGNAL_CYCLE.total;
+      ctrl = {
+        id: `controller_${ctrlIdx}`,
+        index: ctrlIdx,
+        anchorX: proj.x,
+        anchorZ: proj.z,
+        mainTx: proj.tx,
+        mainTz: proj.tz,
+        phaseOffset: baseOffset,
+      };
+      controllers.push(ctrl);
+      phaseOffset = baseOffset;
+    }
 
     defs.push({
       id: `signal_${signalIdx}`,
+      controllerId: ctrl.id,
+      phaseRole,
       index: signalIdx,
       intersectionIndex: idx,
       crossRoadName: item.crossRoadName || '交差点',
@@ -1094,6 +1132,7 @@ export class WorldBuilder {
     this.quality = quality;
     this.allRoutePolylines = allRoutePolylines;
     this.trafficLights = [];
+    this.placedCrosswalks = [];
     this.rootGroup = new THREE.Group();
     this.scene.add(this.rootGroup);
   }
@@ -1827,17 +1866,51 @@ export class WorldBuilder {
     return geo;
   }
 
+  _addCrosswalkMesh(x, y, z, heading, width, length, name, whiteMat, isCustom = false) {
+    const cwGroup = new THREE.Group();
+    cwGroup.name = `crosswalk_${name}`;
+    const cwY = (y ?? 0) + 0.03;
+    cwGroup.position.set(x, cwY, z);
+    cwGroup.rotation.y = heading;
+
+    const stripeCount = Math.max(5, Math.round(width / 0.95));
+    const stripeGeo = new THREE.PlaneGeometry(0.46, length);
+    stripeGeo.rotateX(-Math.PI / 2);
+    for (let s = 0; s < stripeCount; s++) {
+      const off = -width * 0.44 + (s / Math.max(1, stripeCount - 1)) * (width * 0.88);
+      const stripe = new THREE.Mesh(stripeGeo, whiteMat);
+      stripe.position.set(off, 0, 0);
+      stripe.renderOrder = 2;
+      cwGroup.add(stripe);
+    }
+    this.rootGroup.add(cwGroup);
+    this.placedCrosswalks.push({
+      name,
+      x,
+      y: cwY,
+      baseY: y ?? 0,
+      z,
+      heading,
+      width,
+      length,
+      isCustom,
+      group: cwGroup,
+    });
+  }
+
   _buildIntersections() {
     const ints = this.route.raw.intersections || [];
-    if (ints.length === 0) return;
+    const customCrosswalks = this.route.raw.customCrosswalks || [];
+    this.placedCrosswalks = [];
+    if (ints.length === 0 && customCrosswalks.length === 0) return;
 
     const poleMat = new THREE.MeshLambertMaterial({ color: '#475569' });
-    const boxMat = new THREE.MeshLambertMaterial({ color: '#0f172a' });
+    const boxMat = new THREE.MeshLambertMaterial({ color: '#1f2d28' });
     const whiteMat = new THREE.MeshBasicMaterial({
       color: '#f8fafc',
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     });
     const stopLineMat = new THREE.MeshBasicMaterial({
       color: '#ffffff',
@@ -1850,11 +1923,13 @@ export class WorldBuilder {
     const armGeo = new THREE.BoxGeometry(3.4, 0.14, 0.14);
     const housingGeo = new THREE.BoxGeometry(1.32, 0.46, 0.30);
     const lensGeo = new THREE.CircleGeometry(0.135, 16);
+    const glowPlaneGeo = new THREE.PlaneGeometry(0.95, 0.95);
     const glowTex = createSignalGlowTexture();
 
     const seenCrosswalkPos = [];
     for (let idx = 0; idx < ints.length; idx++) {
       const item = ints[idx];
+      if (item.skipAutoCrosswalk) continue;
       const hintIdx = Number.isInteger(item.waypointIndex) ? item.waypointIndex : -1;
       const sp = this.route.projectClosestPointOnCurve(item.x, item.z, hintIdx, 40);
 
@@ -1863,20 +1938,31 @@ export class WorldBuilder {
       }
       seenCrosswalkPos.push({ x: sp.x, z: sp.z });
 
-      // 横断歩道白線（簡易シマ模様）
-      const cwGroup = new THREE.Group();
-      cwGroup.position.set(sp.x, sp.y + 0.02, sp.z);
-      cwGroup.rotation.y = sp.heading;
-      const stripeCount = Math.max(4, Math.floor(sp.width / 1.1));
-      const stripeGeo = new THREE.PlaneGeometry(0.48, 3.2);
-      stripeGeo.rotateX(-Math.PI / 2);
-      for (let s = 0; s < stripeCount; s++) {
-        const off = -sp.width * 0.42 + (s / Math.max(1, stripeCount - 1)) * (sp.width * 0.84);
-        const stripe = new THREE.Mesh(stripeGeo, whiteMat);
-        stripe.position.set(off, 0, 0);
-        cwGroup.add(stripe);
-      }
-      this.rootGroup.add(cwGroup);
+      this._addCrosswalkMesh(
+        sp.x,
+        sp.y,
+        sp.z,
+        sp.heading,
+        sp.width,
+        3.2,
+        item.crossRoadName || '交差点',
+        whiteMat,
+        false
+      );
+    }
+
+    for (const cw of customCrosswalks) {
+      this._addCrosswalkMesh(
+        cw.x,
+        cw.y ?? 0,
+        cw.z,
+        cw.heading,
+        cw.width || 10.0,
+        cw.length || 3.6,
+        cw.name || '横断歩道',
+        whiteMat,
+        true
+      );
     }
 
     const signalDefs = buildTrafficSignalDefinitions(this.route);
@@ -1915,51 +2001,57 @@ export class WorldBuilder {
           metalness: 0.05,
           fog: false,
           toneMapped: false,
+          side: THREE.FrontSide,
         });
 
       const greenMat = createLensMat();
       const yellowMat = createLensMat();
       const redMat = createLensMat();
 
-      // どちら向きからでも見えるよう前後面にレンズ配置（運転席から見て左=青・中=黄・右=赤）
-      for (const zSign of [-1, 1]) {
-        const gLens = new THREE.Mesh(lensGeo, greenMat);
-        gLens.position.set(-2.12, 5.55, zSign * 0.16);
-        if (zSign < 0) gLens.rotation.y = Math.PI;
-        const yLens = new THREE.Mesh(lensGeo, yellowMat);
-        yLens.position.set(-2.50, 5.55, zSign * 0.16);
-        if (zSign < 0) yLens.rotation.y = Math.PI;
-        const rLens = new THREE.Mesh(lensGeo, redMat);
-        rLens.position.set(-2.88, 5.55, zSign * 0.16);
-        if (zSign < 0) rLens.rotation.y = Math.PI;
-        sg.add(gLens, yLens, rLens);
-      }
+      // 片面灯器（進行方向に対面する正面 -Z 側のみにレンズ配置、裏面は筐体ボディのみ）
+      const gLens = new THREE.Mesh(lensGeo, greenMat);
+      gLens.name = 'lens_green_front';
+      gLens.position.set(-2.12, 5.55, -0.16);
+      gLens.rotation.y = Math.PI;
+      const yLens = new THREE.Mesh(lensGeo, yellowMat);
+      yLens.name = 'lens_yellow_front';
+      yLens.position.set(-2.50, 5.55, -0.16);
+      yLens.rotation.y = Math.PI;
+      const rLens = new THREE.Mesh(lensGeo, redMat);
+      rLens.name = 'lens_red_front';
+      rLens.position.set(-2.88, 5.55, -0.16);
+      rLens.rotation.y = Math.PI;
+      sg.add(gLens, yLens, rLens);
 
-      // 遠距離視認性向上のための加算グロー用スプライト（運転席接近側）
-      const createGlowSprite = (hexColor, xPos) => {
-        const sprMat = new THREE.SpriteMaterial({
+      // 遠距離視認性向上のための加算グロー（片面メッシュ：裏面からは見えない）
+      const createGlowMesh = (hexColor, xPos, name) => {
+        const glowMat = new THREE.MeshBasicMaterial({
           map: glowTex,
           color: hexColor,
           transparent: true,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           fog: false,
-          opacity: 0.88,
+          opacity: 0.85,
+          side: THREE.FrontSide,
         });
-        const spr = new THREE.Sprite(sprMat);
-        spr.position.set(xPos, 5.55, -0.22);
-        spr.scale.set(1.05, 1.05, 1);
-        spr.visible = false;
-        return spr;
+        const mesh = new THREE.Mesh(glowPlaneGeo, glowMat);
+        mesh.name = name;
+        mesh.position.set(xPos, 5.55, -0.175);
+        mesh.rotation.y = Math.PI;
+        mesh.visible = false;
+        return mesh;
       };
 
-      const greenGlow = createGlowSprite(0x00ff99, -2.12);
-      const yellowGlow = createGlowSprite(0xffca28, -2.50);
-      const redGlow = createGlowSprite(0xff2a2a, -2.88);
+      const greenGlow = createGlowMesh(0x00ff99, -2.12, 'glow_green_front');
+      const yellowGlow = createGlowMesh(0xffca28, -2.50, 'glow_yellow_front');
+      const redGlow = createGlowMesh(0xff2a2a, -2.88, 'glow_red_front');
       sg.add(greenGlow, yellowGlow, redGlow);
 
       this.trafficLights.push({
         ...def,
+        group: sg,
+        frontLenses: [gLens, yLens, rLens],
         greenMat,
         yellowMat,
         redMat,
@@ -2210,9 +2302,16 @@ export class WorldBuilder {
       this.sunLight.target.updateMatrixWorld();
     }
 
-    // 信号機サイクル（青20s / 黄3s / 赤18s = 41s、交差点別位相差）
+    // 信号機サイクル（青20s / 黄3s / 赤18s = 41s、同一交差点コントローラーで同期制御）
+    const controllerStates = new Map();
     for (const tl of this.trafficLights) {
-      const { state, cycleIndex } = evaluateSignalCycle(elapsedSec, tl.phaseOffset);
+      const ctrlKey = `${tl.controllerId || tl.id}:${tl.phaseRole || 'main'}`;
+      let evalRes = controllerStates.get(ctrlKey);
+      if (!evalRes) {
+        evalRes = evaluateSignalCycle(elapsedSec, tl.phaseOffset);
+        controllerStates.set(ctrlKey, evalRes);
+      }
+      const { state, cycleIndex } = evalRes;
       tl.state = state;
       tl.cycleIndex = cycleIndex;
 
