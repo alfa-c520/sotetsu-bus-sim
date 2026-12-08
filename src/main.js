@@ -405,6 +405,7 @@ class SotetsuBusSimApp {
       hazard: false,
       headlights: true,
       braking: false,
+      boardingActive: false,
     };
 
     const updateFareBoard = (status) => {
@@ -602,6 +603,7 @@ class SotetsuBusSimApp {
         destIndex = (destIndex + 1) % destOptions.length;
         busModel.destSign.update(destOptions[destIndex]);
         stopManager.setNonServiceMode(Boolean(destOptions[destIndex]?.isNonService));
+        lastStopStatus = stopManager.update(0, physics, winkerState);
       },
       parkingBrake: () => {
         if (isPassingMode) {
@@ -977,6 +979,7 @@ class SotetsuBusSimApp {
       world.update(elapsed, renderPose);
 
       const blinkOn = Math.floor(elapsed / 0.375) % 2 === 0;
+      winkerState.boardingActive = Boolean(!isPassingMode && lastStopStatus?.boardingActive);
       busModel.updateVisuals(renderPose, winkerState, blinkOn);
       if (passingManager) {
         passingManager.updateVisuals(renderPose, blinkOn, cameraCtrl.topDownActive);

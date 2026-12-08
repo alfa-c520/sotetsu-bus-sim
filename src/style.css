@@ -348,6 +348,38 @@ html, body {
   box-shadow: 0 0 12px rgba(220, 38, 38, 0.7);
 }
 
+.boarding-lamp {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #1e293b;
+  color: #64748b;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.boarding-lamp.active {
+  background: #059669;
+  color: #ecfdf5;
+  border: 1px solid #34d399;
+  box-shadow: 0 0 12px rgba(0, 216, 100, 0.85);
+  animation: boarding-pulse 0.9s ease-in-out infinite alternate;
+}
+
+.kneeling-lamp {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(14, 116, 144, 0.35);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@keyframes boarding-pulse {
+  from { box-shadow: 0 0 8px rgba(0, 216, 100, 0.55); }
+  to { box-shadow: 0 0 16px rgba(52, 211, 153, 0.95); }
+}
+
 .road-label {
   color: #cbd5e1;
   white-space: nowrap;

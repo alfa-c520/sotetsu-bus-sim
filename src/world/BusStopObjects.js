@@ -828,73 +828,210 @@ function createRoadStopPaintTexture(stopName = '') {
 const TRANSFER_PASSENGER_COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed'];
 
 /**
- * 乗車（前扉）/ 降車（中扉）のスポーン位置と移動先座標を計算する（DOM非依存）
+ * 乗車（前扉）/ 降車（中扉）のスポーン位置と多段ウェイポイント経路を計算する（DOM非依存）
  */
-export function computePassengerTransferPath(type, busPoints, heading, busY = 0, seq = 0) {
+export function computePassengerTransferPath(type, busPoints, heading, busY = 0, seq = 0, options = {}) {
   const fwdX = Math.sin(heading);
   const fwdZ = Math.cos(heading);
   // Three.js ローカル +X（車体左側面・歩道側）
   const leftX = Math.cos(heading);
   const leftZ = -Math.sin(heading);
 
+  const kneelClamp = Math.max(0, Math.min(1, Number(options.kneelingAmount || 0)));
+  const kneelDrop = Number.isFinite(options.kneelingDrop) ? options.kneelingDrop : 0.095;
+  const kneelRoll = Number.isFinite(options.kneelingRoll) ? options.kneelingRoll : 0.042;
+  const halfWidth = Number.isFinite(options.halfWidth) ? options.halfWidth : 1.24;
+  const kneelStepDrop = kneelClamp * (kneelDrop + halfWidth * kneelRoll);
+  const cabinY = Math.max(busY + 0.17, busY + 0.34 - kneelStepDrop);
+  const curbY = busY + 0.16;
+  const speedScale = 1 - kneelClamp * 0.18;
+  const stepHeightDiff = Math.max(0, cabinY - curbY);
+
   if (type === 'board') {
-    // 乗車（前扉開時のみ）：バス停ポール付近の歩道上（前扉の斜め前方・外側約2.5m）→ 前扉ステップ
+    // 乗車（前扉開時のみ）：歩道待機位置 → 前扉手前 → ステップ → 車内入口
     const front = busPoints.frontDoorWorld;
     const outM = 2.35 + ((seq % 3) - 1) * 0.15;
     const fwdM = 0.85 + (seq % 3) * 0.25;
+    let start = {
+      x: front.x + leftX * outM + fwdX * fwdM,
+      y: curbY,
+      z: front.z + leftZ * outM + fwdZ * fwdM,
+    };
+    if (
+      options.startPos &&
+      Number.isFinite(options.startPos.x) &&
+      Number.isFinite(options.startPos.z) &&
+      Math.hypot(options.startPos.x - front.x, options.startPos.z - front.z) <= 10.0
+    ) {
+      start = {
+        x: options.startPos.x,
+        y: Number.isFinite(options.startPos.y) ? options.startPos.y : curbY,
+        z: options.startPos.z,
+      };
+    }
+    const wp1 = {
+      x: front.x + leftX * 0.72 + fwdX * 0.18,
+      y: curbY,
+      z: front.z + leftZ * 0.72 + fwdZ * 0.18,
+    };
+    const wp2 = {
+      x: front.x + leftX * 0.05,
+      y: (curbY + cabinY) * 0.5,
+      z: front.z + leftZ * 0.05,
+    };
+    const end = {
+      x: front.x - leftX * 0.22,
+      y: cabinY,
+      z: front.z - leftZ * 0.22,
+    };
     return {
       type: 'board',
-      start: {
-        x: front.x + leftX * outM + fwdX * fwdM,
-        y: busY + 0.16,
-        z: front.z + leftZ * outM + fwdZ * fwdM,
-      },
-      end: {
-        x: front.x - leftX * 0.18,
-        y: busY + 0.30,
-        z: front.z - leftZ * 0.18,
-      },
-      duration: 0.72,
+      start,
+      end,
+      waypoints: [start, wp1, wp2, end],
+      duration: 1.05 * speedScale,
+      kneelingAmount: kneelClamp,
+      stepHeightDiff,
     };
   }
 
-  // 降車（中扉開時のみ）：車内の中扉ステップ内側 → 歩道側（車体左外側 2.5m〜3.5m）
+  // 降車（中扉開時のみ）：車内通路奥 → 中扉開口部 → ステップ降下 → 歩道外側
   const mid = busPoints.midDoorWorld;
   const outM = 2.5 + (seq % 5) * 0.25;
   const fwdSpread = ((seq % 5) - 2) * 0.28;
+  const aisleOffset = ((seq % 3) - 1) * 0.35;
+  const start = {
+    x: mid.x - leftX * 1.08 + fwdX * aisleOffset,
+    y: cabinY,
+    z: mid.z - leftZ * 1.08 + fwdZ * aisleOffset,
+  };
+  const wp1 = {
+    x: mid.x - leftX * 0.12,
+    y: cabinY,
+    z: mid.z - leftZ * 0.12,
+  };
+  const wp2 = {
+    x: mid.x + leftX * 0.60,
+    y: curbY,
+    z: mid.z + leftZ * 0.60,
+  };
+  const end = {
+    x: mid.x + leftX * outM + fwdX * fwdSpread,
+    y: curbY,
+    z: mid.z + leftZ * outM + fwdZ * fwdSpread,
+  };
   return {
     type: 'alight',
-    start: {
-      x: mid.x - leftX * 0.35,
-      y: busY + 0.34,
-      z: mid.z - leftZ * 0.35,
-    },
-    end: {
-      x: mid.x + leftX * outM + fwdX * fwdSpread,
-      y: busY + 0.16,
-      z: mid.z + leftZ * outM + fwdZ * fwdSpread,
-    },
-    duration: 0.85,
+    start,
+    end,
+    waypoints: [start, wp1, wp2, end],
+    duration: 1.25 * speedScale,
+    kneelingAmount: kneelClamp,
+    stepHeightDiff,
   };
 }
 
-function createPassengerMesh(colorHex) {
+function createPassengerMesh(colorHex, variantIdx = 0) {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: colorHex, transparent: true, opacity: 1 });
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.21, 1.1, 8),
-    bodyMat
-  );
-  body.position.y = 0.72;
-  const headMat = new THREE.MeshLambertMaterial({ color: '#f1c2a0', transparent: true, opacity: 1 });
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.15, 8, 8),
-    headMat
-  );
+  const coatMat = new THREE.MeshLambertMaterial({ color: colorHex, transparent: true, opacity: 1 });
+  const skinMat = new THREE.MeshLambertMaterial({ color: '#f1c2a0', transparent: true, opacity: 1 });
+  const pantsMat = new THREE.MeshLambertMaterial({ color: '#1e293b', transparent: true, opacity: 1 });
+  const hairMat = new THREE.MeshLambertMaterial({
+    color: variantIdx % 2 === 0 ? '#1f2937' : '#3f2e21',
+    transparent: true,
+    opacity: 1,
+  });
+  const bagMat = new THREE.MeshLambertMaterial({ color: '#334155', transparent: true, opacity: 1 });
+
+  // 胴体（上着）
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.62, 8), coatMat);
+  torso.position.y = 0.96;
+  g.add(torso);
+
+  // 頭部＋髪
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 8), skinMat);
   head.position.y = 1.44;
-  g.add(body, head);
-  g.userData.materials = [bodyMat, headMat];
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairMat
+  );
+  hair.position.y = 1.46;
+  g.add(head, hair);
+
+  // 左右脚ピボット
+  const legGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.64, 6);
+  legGeo.translate(0, -0.32, 0);
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(0.085, 0.65, 0);
+  leftLeg.add(new THREE.Mesh(legGeo, pantsMat));
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(-0.085, 0.65, 0);
+  rightLeg.add(new THREE.Mesh(legGeo, pantsMat));
+  g.add(leftLeg, rightLeg);
+
+  // 左右腕ピボット
+  const armGeo = new THREE.CylinderGeometry(0.05, 0.045, 0.50, 6);
+  armGeo.translate(0, -0.25, 0);
+  const leftArm = new THREE.Group();
+  leftArm.position.set(0.21, 1.22, 0);
+  leftArm.add(new THREE.Mesh(armGeo, coatMat));
+  const rightArm = new THREE.Group();
+  rightArm.position.set(-0.21, 1.22, 0);
+  rightArm.add(new THREE.Mesh(armGeo, coatMat));
+  g.add(leftArm, rightArm);
+
+  // バッグ類のバリエーション
+  const v = ((variantIdx % 3) + 3) % 3;
+  if (v === 1) {
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.14), bagMat);
+    backpack.position.set(0, 0.98, -0.18);
+    g.add(backpack);
+  } else if (v === 2) {
+    const shoulderBag = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.22, 0.24), bagMat);
+    shoulderBag.position.set(-0.22, 0.76, 0.03);
+    g.add(shoulderBag);
+  }
+
+  g.userData.colorHex = colorHex;
+  g.userData.materials = [coatMat, skinMat, pantsMat, hairMat, bagMat];
+  g.userData.limbs = { leftLeg, rightLeg, leftArm, rightArm };
   return g;
+}
+
+function buildPolylineMetrics(waypoints) {
+  const cumLen = [0];
+  let totalLen = 0;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
+    totalLen += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    cumLen.push(totalLen);
+  }
+  return { cumLen, totalLen: Math.max(1e-4, totalLen) };
+}
+
+function samplePolylineAtT(waypoints, metrics, tNorm) {
+  const targetDist = Math.max(0, Math.min(1, tNorm)) * metrics.totalLen;
+  const { cumLen } = metrics;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const d0 = cumLen[i];
+    const d1 = cumLen[i + 1];
+    if (targetDist <= d1 || i === waypoints.length - 2) {
+      const segLen = Math.max(1e-4, d1 - d0);
+      const u = Math.max(0, Math.min(1, (targetDist - d0) / segLen));
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      return {
+        x: a.x + (b.x - a.x) * u,
+        y: a.y + (b.y - a.y) * u,
+        z: a.z + (b.z - a.z) * u,
+        dx: b.x - a.x,
+        dz: b.z - a.z,
+      };
+    }
+  }
+  const last = waypoints[waypoints.length - 1];
+  return { x: last.x, y: last.y, z: last.z, dx: 0, dz: 1 };
 }
 
 /**
@@ -908,15 +1045,22 @@ export class PassengerTransferAnimator {
     this._seq = 0;
   }
 
-  spawnBoardingPassenger(busPoints, heading, busY = 0, onArrive = null, onConsumeWaiting = null) {
+  spawnBoardingPassenger(busPoints, heading, busY = 0, onArrive = null, onConsumeWaiting = null, options = {}) {
     const seq = this._seq++;
-    const path = computePassengerTransferPath('board', busPoints, heading, busY, seq);
-    onConsumeWaiting?.();
+    const consumedInfo = onConsumeWaiting?.() || null;
+    const pathOpts = {
+      ...options,
+      startPos: options.startPos || consumedInfo?.startPos || null,
+    };
+    const path = computePassengerTransferPath('board', busPoints, heading, busY, seq, pathOpts);
+    const waypoints = path.waypoints || [path.start, path.end];
+    const metrics = buildPolylineMetrics(waypoints);
 
-    const color = TRANSFER_PASSENGER_COLORS[seq % TRANSFER_PASSENGER_COLORS.length];
-    const mesh = this.createMeshFn(color);
+    const color = options.color || consumedInfo?.color || TRANSFER_PASSENGER_COLORS[seq % TRANSFER_PASSENGER_COLORS.length];
+    const mesh = this.createMeshFn(color, seq);
     mesh.position.set(path.start.x, path.start.y, path.start.z);
-    mesh.rotation.y = Math.atan2(path.end.x - path.start.x, path.end.z - path.start.z);
+    const first = waypoints[1] || path.end;
+    mesh.rotation.y = Math.atan2(first.x - path.start.x, first.z - path.start.z);
     this.scene.add(mesh);
 
     this.activeTransfers.push({
@@ -924,20 +1068,26 @@ export class PassengerTransferAnimator {
       mesh,
       start: path.start,
       end: path.end,
+      waypoints,
+      metrics,
       duration: path.duration,
       timer: 0,
+      walkPhase: seq * 1.1,
       onComplete: onArrive,
     });
   }
 
-  spawnAlightingPassenger(busPoints, heading, busY = 0, onComplete = null) {
+  spawnAlightingPassenger(busPoints, heading, busY = 0, onComplete = null, options = {}) {
     const seq = this._seq++;
-    const path = computePassengerTransferPath('alight', busPoints, heading, busY, seq);
+    const path = computePassengerTransferPath('alight', busPoints, heading, busY, seq, options);
+    const waypoints = path.waypoints || [path.start, path.end];
+    const metrics = buildPolylineMetrics(waypoints);
 
-    const color = TRANSFER_PASSENGER_COLORS[seq % TRANSFER_PASSENGER_COLORS.length];
-    const mesh = this.createMeshFn(color);
+    const color = options.color || TRANSFER_PASSENGER_COLORS[seq % TRANSFER_PASSENGER_COLORS.length];
+    const mesh = this.createMeshFn(color, seq + 1);
     mesh.position.set(path.start.x, path.start.y, path.start.z);
-    mesh.rotation.y = Math.atan2(path.end.x - path.start.x, path.end.z - path.start.z);
+    const first = waypoints[1] || path.end;
+    mesh.rotation.y = Math.atan2(first.x - path.start.x, first.z - path.start.z);
     this.scene.add(mesh);
 
     this.activeTransfers.push({
@@ -945,10 +1095,21 @@ export class PassengerTransferAnimator {
       mesh,
       start: path.start,
       end: path.end,
+      waypoints,
+      metrics,
       duration: path.duration,
       timer: 0,
+      walkPhase: seq * 1.3,
       onComplete,
     });
+  }
+
+  cancelAll() {
+    for (const item of this.activeTransfers) {
+      item.mesh.visible = false;
+      this.scene.remove(item.mesh);
+    }
+    this.activeTransfers = [];
   }
 
   update(dt) {
@@ -966,22 +1127,38 @@ export class PassengerTransferAnimator {
         continue;
       }
 
-      const x = item.start.x + (item.end.x - item.start.x) * t;
-      const z = item.start.z + (item.end.z - item.start.z) * t;
-      let baseY;
-      if (item.type === 'alight') {
-        const stepT = Math.min(1, t / 0.3);
-        baseY = item.start.y + (item.end.y - item.start.y) * stepT;
-        if (t > 0.8 && item.mesh.userData?.materials) {
-          const alpha = Math.max(0, 1 - (t - 0.8) / 0.2);
-          for (const m of item.mesh.userData.materials) m.opacity = alpha;
-        }
-      } else {
-        baseY = item.start.y + (item.end.y - item.start.y) * t;
+      const pos = samplePolylineAtT(item.waypoints, item.metrics, t);
+      const horizLen = Math.hypot(pos.dx, pos.dz);
+      if (horizLen > 1e-4) {
+        const targetYaw = Math.atan2(pos.dx, pos.dz);
+        let diff = ((targetYaw - item.mesh.rotation.y + Math.PI) % (Math.PI * 2));
+        if (diff < 0) diff += Math.PI * 2;
+        diff -= Math.PI;
+        item.mesh.rotation.y += diff * Math.min(1, 14 * dt);
       }
 
-      const bounce = Math.abs(Math.sin(t * Math.PI * 4)) * 0.05;
-      item.mesh.position.set(x, baseY + bounce, z);
+      const swingFreq = 11.5;
+      const stride = Math.sin(item.walkPhase + item.timer * swingFreq);
+      const limbs = item.mesh.userData?.limbs;
+      if (limbs) {
+        limbs.leftLeg.rotation.x = stride * 0.52;
+        limbs.rightLeg.rotation.x = -stride * 0.52;
+        limbs.leftArm.rotation.x = -stride * 0.38;
+        limbs.rightArm.rotation.x = stride * 0.38;
+      }
+
+      if (item.mesh.userData?.materials) {
+        let alpha = 1;
+        if (item.type === 'alight' && t > 0.84) {
+          alpha = Math.max(0, 1 - (t - 0.84) / 0.16);
+        } else if (item.type === 'board' && t > 0.86) {
+          alpha = Math.max(0, 1 - (t - 0.86) / 0.14);
+        }
+        for (const m of item.mesh.userData.materials) m.opacity = alpha;
+      }
+
+      const bounce = Math.abs(Math.sin(t * Math.PI * 5)) * 0.045;
+      item.mesh.position.set(pos.x, pos.y + bounce, pos.z);
       remaining.push(item);
     }
 
@@ -999,8 +1176,42 @@ export class BusStopObjects {
       filterOverlappingSideRoads(routeLoader?.raw?.sideRoads || [], routeLoader?.waypoints || []);
     this.disablePassengers = Boolean(options.disablePassengers);
     this.stopGroups = [];
+    this._activeSegs = [];
+    this._idleTime = 0;
     this.transferAnimator = new PassengerTransferAnimator(scene, createPassengerMesh);
     this._build();
+  }
+
+  _computeWaitingSlotPosition(placement, slotIdx) {
+    const backDist = 0.55 + slotIdx * 0.65;
+    let px = placement.pole.x + placement.pole.lx * 0.22 - placement.pole.tx * backDist;
+    let pz = placement.pole.z + placement.pole.lz * 0.22 - placement.pole.tz * backDist;
+    if (this._activeSegs.length > 0 && minRoadClearanceAt(px, pz, this._activeSegs) < 0.35) {
+      px += placement.pole.lx * 0.65;
+      pz += placement.pole.lz * 0.65;
+    }
+    return { x: px, y: placement.pole.y, z: pz };
+  }
+
+  _createWaitingPassenger(entry, slotIdx, colorIdx) {
+    const color = TRANSFER_PASSENGER_COLORS[colorIdx % TRANSFER_PASSENGER_COLORS.length];
+    const pax = createPassengerMesh(color, colorIdx);
+    const pos = this._computeWaitingSlotPosition(entry.placement, slotIdx);
+    pax.position.set(pos.x, pos.y, pos.z);
+    pax.rotation.y = entry.placement.pole.heading;
+    pax.userData = {
+      ...pax.userData,
+      initX: pos.x,
+      initZ: pos.z,
+      targetX: pos.x,
+      targetY: pos.y,
+      targetZ: pos.z,
+      boarded: false,
+      idleOffset: (slotIdx + colorIdx) * 0.9,
+    };
+    entry.group.add(pax);
+    entry.passengers.push(pax);
+    return pax;
   }
 
   _build() {
@@ -1023,12 +1234,12 @@ export class BusStopObjects {
       flowerCenterMat: new THREE.MeshLambertMaterial({ color: '#ea580c' }),
     };
 
-    const passengerColors = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed'];
     const activeSegs = buildActiveRoadSegmentsForStopCheck(
       this.route,
       this.roadMask,
       this.filteredSideRoads
     );
+    this._activeSegs = activeSegs;
 
     this.route.stops.forEach((stop, idx) => {
       // 道路カーブ・勾配に追従する路面停車枠メッシュ（バス停名入り）
@@ -1086,58 +1297,105 @@ export class BusStopObjects {
       }
 
       // 待機乗客（ポールの歩道側・後方列に整列、全道路から安全クリアランス確保）
-      const passengers = [];
-      const count = this.disablePassengers || stop.isTerminal ? 0 : 2 + (idx % 3);
-      for (let p = 0; p < count; p++) {
-        const pax = createPassengerMesh(passengerColors[(idx + p) % passengerColors.length]);
-        const backDist = 0.55 + p * 0.65;
-        let px = placement.pole.x + placement.pole.lx * 0.20 - placement.pole.tx * backDist;
-        let pz = placement.pole.z + placement.pole.lz * 0.20 - placement.pole.tz * backDist;
-        if (activeSegs.length > 0 && minRoadClearanceAt(px, pz, activeSegs) < 0.35) {
-          px += placement.pole.lx * 0.65;
-          pz += placement.pole.lz * 0.65;
-        }
-        pax.position.set(px, placement.pole.y, pz);
-        pax.rotation.y = placement.pole.heading;
-        pax.userData = { ...pax.userData, initX: px, initZ: pz, boarded: false };
-        group.add(pax);
-        passengers.push(pax);
-      }
-
-      this.scene.add(group);
-      this.stopGroups.push({
+      const entry = {
         stop,
         group,
-        passengers,
+        passengers: [],
         poleGroup,
         placement,
         signDisk: frontSignMesh,
         frontSignMesh,
         backSignMesh,
-      });
+      };
+      const count = this.disablePassengers || stop.isTerminal ? 0 : 3 + (idx % 3);
+      for (let p = 0; p < count; p++) {
+        this._createWaitingPassenger(entry, p, idx + p);
+      }
+
+      this.scene.add(group);
+      this.stopGroups.push(entry);
     });
   }
 
   /**
-   * 乗車アニメーション（前扉開時のみ呼び出し）：歩道ポール付近 → 前扉ステップ
+   * バス停の待機乗客数を予定乗車人数に合わせる（狭隘路検証モードでは常に0）
+   */
+  prepareStopPassengers(stopIndex, desiredCount) {
+    if (this.disablePassengers) return;
+    const entry = this.stopGroups[stopIndex];
+    if (!entry) return;
+    const target = Math.max(0, Math.round(desiredCount || 0));
+    const active = entry.passengers.filter((p) => !p.userData.boarded);
+
+    if (active.length > target) {
+      for (let i = target; i < active.length; i++) {
+        active[i].visible = false;
+        active[i].userData.boarded = true;
+      }
+    } else if (active.length < target) {
+      for (let i = active.length; i < target; i++) {
+        const pax = this._createWaitingPassenger(entry, i, stopIndex + entry.passengers.length);
+        active.push(pax);
+      }
+    }
+
+    const finalActive = entry.passengers.filter((p) => !p.userData.boarded);
+    finalActive.forEach((p, slot) => {
+      const slotPos = this._computeWaitingSlotPosition(entry.placement, slot);
+      p.visible = true;
+      p.userData.targetX = slotPos.x;
+      p.userData.targetY = slotPos.y;
+      p.userData.targetZ = slotPos.z;
+    });
+  }
+
+  /**
+   * 乗車アニメーション（前扉開時のみ呼び出し）：歩道待機列 → 前扉ステップ
    */
   spawnBoardingPassenger(stopIndex, busPoints, physics, onArrive) {
     if (this.disablePassengers) return;
     const entry = this.stopGroups[stopIndex];
     const consumeWaiting = () => {
-      if (!entry) return;
+      if (!entry) return null;
       const waiting = entry.passengers.find((p) => !p.userData.boarded);
-      if (waiting) {
-        waiting.visible = false;
-        waiting.userData.boarded = true;
+      if (!waiting) return null;
+      const info = {
+        startPos: {
+          x: waiting.position.x,
+          y: waiting.position.y,
+          z: waiting.position.z,
+        },
+        color: waiting.userData.colorHex,
+      };
+      waiting.visible = false;
+      waiting.userData.boarded = true;
+
+      // 後続の待機客を1スロットずつ前へ詰める
+      let slot = 0;
+      for (const pax of entry.passengers) {
+        if (pax.userData.boarded) continue;
+        const pos = this._computeWaitingSlotPosition(entry.placement, slot++);
+        pax.userData.targetX = pos.x;
+        pax.userData.targetY = pos.y;
+        pax.userData.targetZ = pos.z;
       }
+      return info;
     };
+
+    const kneelSpec = physics?.spec?.physics;
+    const dim = physics?.spec?.dimensions;
     this.transferAnimator.spawnBoardingPassenger(
       busPoints,
       physics.heading,
       physics.y,
       onArrive,
-      consumeWaiting
+      consumeWaiting,
+      {
+        kneelingAmount: physics?.kneelingAmount ?? 0,
+        kneelingDrop: kneelSpec?.kneelingDrop,
+        kneelingRoll: kneelSpec?.kneelingRoll,
+        halfWidth: dim ? dim.width * 0.5 : 1.24,
+      }
     );
   }
 
@@ -1146,12 +1404,24 @@ export class BusStopObjects {
    */
   spawnAlightingPassenger(_stopIndex, busPoints, physics, onComplete) {
     if (this.disablePassengers) return;
+    const kneelSpec = physics?.spec?.physics;
+    const dim = physics?.spec?.dimensions;
     this.transferAnimator.spawnAlightingPassenger(
       busPoints,
       physics.heading,
       physics.y,
-      onComplete
+      onComplete,
+      {
+        kneelingAmount: physics?.kneelingAmount ?? 0,
+        kneelingDrop: kneelSpec?.kneelingDrop,
+        kneelingRoll: kneelSpec?.kneelingRoll,
+        halfWidth: dim ? dim.width * 0.5 : 1.24,
+      }
     );
+  }
+
+  cancelActiveTransfers() {
+    this.transferAnimator.cancelAll();
   }
 
   startBoardingAnimation() {
@@ -1159,6 +1429,26 @@ export class BusStopObjects {
   }
 
   update(dt) {
+    this._idleTime += dt;
     this.transferAnimator.update(dt);
+    if (this.disablePassengers || this.stopGroups.length === 0) return;
+
+    const lerpStep = Math.min(1, 5.5 * dt);
+    for (const entry of this.stopGroups) {
+      for (const pax of entry.passengers) {
+        if (pax.userData.boarded || !pax.visible) continue;
+        const tx = pax.userData.targetX ?? pax.position.x;
+        const ty = pax.userData.targetY ?? pax.position.y;
+        const tz = pax.userData.targetZ ?? pax.position.z;
+        const dx = tx - pax.position.x;
+        const dz = tz - pax.position.z;
+        if (dx * dx + dz * dz > 1e-4) {
+          pax.position.x += dx * lerpStep;
+          pax.position.z += dz * lerpStep;
+        }
+        const idleBob = Math.max(0, Math.sin(this._idleTime * 2.1 + (pax.userData.idleOffset || 0))) * 0.012;
+        pax.position.y = ty + idleBob;
+      }
+    }
   }
 }

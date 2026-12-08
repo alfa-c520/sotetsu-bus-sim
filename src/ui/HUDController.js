@@ -59,6 +59,8 @@ export class HUDController {
     this.elPassengers = document.getElementById('hud-passengers');
     this.elBoardingInfo = document.getElementById('hud-boarding-info');
     this.elStopReq = document.getElementById('hud-stop-request');
+    this.elBoardingLamp = document.getElementById('hud-boarding-lamp');
+    this.elKneelingLamp = document.getElementById('hud-kneeling-lamp');
     this.elProgressFill = document.getElementById('hud-progress-fill');
     this.elSpeed = document.getElementById('hud-speed');
     this.elGear = document.getElementById('hud-gear');
@@ -174,6 +176,13 @@ export class HUDController {
         this.elStopReq.classList.remove('active');
         this.elStopReq.style.display = 'none';
       }
+      if (this.elBoardingLamp) {
+        this.elBoardingLamp.classList.remove('active');
+        this.elBoardingLamp.style.display = 'none';
+      }
+      if (this.elKneelingLamp) {
+        this.elKneelingLamp.classList.add('hidden');
+      }
       if (this.elBoardingInfo) {
         this.elBoardingInfo.classList.add('hidden');
       }
@@ -205,21 +214,25 @@ export class HUDController {
         this.elPassengers.style.display = '';
         this.elPassengers.textContent = `乗客: ${stopStatus.passengersOnBoard ?? 0}名`;
       }
+      const kneelOn = Boolean(
+        physics.kneelingTarget || (physics.kneelingAmount ?? 0) > 0.1 || stopStatus.kneelingActive
+      );
       if (this.elBoardingInfo) {
         const bs = stopStatus.boardingState;
+        const kneelSuffix = kneelOn ? '｜ニーリング作動中' : '';
         if (stopStatus.nonServiceMode) {
           this.elBoardingInfo.classList.add('hidden');
         } else if (bs === 'origin_ready' || bs === 'origin_boarding') {
-          this.elBoardingInfo.textContent = `始発乗車待ち: ${stopStatus.boardingRemaining ?? 0}名（前扉[1]で乗車）`;
+          this.elBoardingInfo.textContent = `始発乗車待ち: ${stopStatus.boardingRemaining ?? 0}名（前扉[1]で乗車）${kneelSuffix}`;
           this.elBoardingInfo.classList.remove('hidden');
         } else if (bs === 'origin_completed') {
           this.elBoardingInfo.textContent = '始発乗車完了（扉を閉めて発進してください）';
           this.elBoardingInfo.classList.remove('hidden');
         } else if (bs === 'stopped_ready' || bs === 'boarding') {
           if (st.isTerminal) {
-            this.elBoardingInfo.textContent = `終点降車予定: ${stopStatus.alightingRemaining ?? 0}名（中扉[2]で全員降車）`;
+            this.elBoardingInfo.textContent = `終点降車予定: ${stopStatus.alightingRemaining ?? 0}名（中扉[2]で全員降車）${kneelSuffix}`;
           } else {
-            this.elBoardingInfo.textContent = `降車予定: ${stopStatus.alightingRemaining ?? 0}名 / 乗車待ち: ${stopStatus.boardingRemaining ?? 0}名`;
+            this.elBoardingInfo.textContent = `降車予定: ${stopStatus.alightingRemaining ?? 0}名 / 乗車待ち: ${stopStatus.boardingRemaining ?? 0}名${kneelSuffix}`;
           }
           this.elBoardingInfo.classList.remove('hidden');
         } else if (bs === 'completed_stop') {
@@ -234,6 +247,18 @@ export class HUDController {
       if (this.elStopReq) {
         this.elStopReq.style.display = '';
         this.elStopReq.classList.toggle('active', Boolean(stopStatus.stopRequestActive));
+      }
+      if (this.elBoardingLamp) {
+        if (stopStatus.nonServiceMode) {
+          this.elBoardingLamp.classList.remove('active');
+          this.elBoardingLamp.style.display = 'none';
+        } else {
+          this.elBoardingLamp.style.display = '';
+          this.elBoardingLamp.classList.toggle('active', Boolean(stopStatus.boardingActive));
+        }
+      }
+      if (this.elKneelingLamp) {
+        this.elKneelingLamp.classList.toggle('hidden', !kneelOn);
       }
       const prog = routeLoader.totalLength > 0 ? Math.max(0, Math.min(1, (physics.roadSample?.s || 0) / routeLoader.totalLength)) : 0;
       if (this.elProgressFill) this.elProgressFill.style.width = `${(prog * 100).toFixed(1)}%`;
@@ -288,7 +313,7 @@ export class HUDController {
           this.elGuidance.textContent = '扉開インターロック中（発進不可）';
           this.elGuidance.className = 'hud-guidance warn';
         } else if (stopStatus.nonServiceMode) {
-          this.elGuidance.textContent = '非営業運行中（回送・通過アラート無効）';
+          this.elGuidance.textContent = '非営業運行中（回送・バス停アラート/乗降無効）';
           this.elGuidance.className = 'hud-guidance';
         } else if (stopStatus.distToStop < 70) {
           this.elGuidance.textContent = `まもなく ${st.name}：左ウィンカーを出して白線枠へ正着してください`;

@@ -59,6 +59,10 @@ export class BusStopManager {
     this.onEvaluation = null;
     this.onStopPassed = null;
     this.onRouteComplete = null;
+
+    if (!this.disableStopActions) {
+      this.stopObjects?.prepareStopPassengers?.(0, this.boardingPlanned);
+    }
   }
 
   setNonServiceMode(enabled) {
@@ -70,9 +74,22 @@ export class BusStopManager {
       this.doorWarning = null;
       this.boardingPlanned = 0;
       this.boardingToSpawn = 0;
-      if (this.boardingState === 'origin_ready' || this.boardingState === 'origin_completed') {
+      this.boardingInFlight = 0;
+      this.alightingPlanned = 0;
+      this.alightingToSpawn = 0;
+      this.alightingInFlight = 0;
+      this._syncRemaining();
+      if (
+        this.boardingState === 'origin_ready' ||
+        this.boardingState === 'origin_boarding' ||
+        this.boardingState === 'origin_completed' ||
+        this.boardingState === 'stopped_ready' ||
+        this.boardingState === 'boarding' ||
+        this.boardingState === 'completed_stop'
+      ) {
         this.boardingState = 'driving';
       }
+      this.stopObjects?.cancelActiveTransfers?.();
     }
     this.onStateChange?.();
   }
@@ -161,7 +178,31 @@ export class BusStopManager {
     };
   }
 
-  _buildStatus(target, distToStop, alongError, distToNextAfterTarget = 0) {
+  _isBoardingActive(physics = null) {
+    if (this.disableStopActions || this.nonServiceMode) return false;
+    if (
+      (this.boardingState === 'origin_boarding' || this.boardingState === 'boarding') &&
+      (this.alightingRemaining > 0 || this.boardingRemaining > 0)
+    ) {
+      return true;
+    }
+    if (physics && Math.abs(physics.speedKmh || 0) < 0.55) {
+      const frontOpen = Boolean(physics.frontDoorTarget) || (physics.frontDoorOpen ?? 0) > 0.15;
+      const midOpen = Boolean(physics.midDoorTarget) || (physics.midDoorOpen ?? 0) > 0.15;
+      if (this.boardingState === 'origin_ready' && frontOpen && this.boardingRemaining > 0) {
+        return true;
+      }
+      if (
+        this.boardingState === 'stopped_ready' &&
+        ((midOpen && this.alightingRemaining > 0) || (frontOpen && this.boardingRemaining > 0))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _buildStatus(target, distToStop, alongError, distToNextAfterTarget = 0, physics = null) {
     const stops = this.route.stops || [];
     const targetIdx = target ? target.index : Math.max(0, stops.length - 1);
     const prevStop = targetIdx > 0 ? stops[targetIdx - 1] : stops[0] || null;
@@ -182,6 +223,8 @@ export class BusStopManager {
       alongError,
       stopRequestActive: this.stopRequestActive,
       boardingState: this.boardingState,
+      boardingActive: this._isBoardingActive(physics),
+      kneelingActive: Boolean(physics && (physics.kneelingTarget || (physics.kneelingAmount ?? 0) > 0.1)),
       passengersOnBoard: this.passengersOnBoard,
       totalPassengersCarried: this.totalPassengersCarried,
       alightingPlanned: this.alightingPlanned,
@@ -211,6 +254,8 @@ export class BusStopManager {
         alongError: 0,
         stopRequestActive: false,
         boardingState: 'disabled',
+        boardingActive: false,
+        kneelingActive: false,
         passengersOnBoard: 0,
         totalPassengersCarried: 0,
         alightingPlanned: 0,
@@ -227,19 +272,23 @@ export class BusStopManager {
     }
 
     if (this.boardingState === 'route_finished') {
-      return this._buildStatus(this.getCurrentTargetStop(), 0, 0);
+      return this._buildStatus(this.getCurrentTargetStop(), 0, 0, 0, physics);
     }
 
     const target = this.getCurrentTargetStop();
     if (!target) {
       this.boardingState = 'route_finished';
       this.onRouteComplete?.(this._buildSummary());
-      return this._buildStatus(null, 0, 0);
+      return this._buildStatus(null, 0, 0, 0, physics);
     }
 
     if (physics.hardBraking) {
       this.hadHardBrakeInSegment = true;
     }
+
+    const isStopped = Math.abs(physics.speedKmh) < 0.55;
+    const effInterval =
+      (physics.kneelingAmount ?? 0) > 0.5 ? this.transferInterval * 0.85 : this.transferInterval;
 
     const busPoints = physics.getBodyGeometryPoints();
     // 進行方向沿いの距離差（正なら手前、負なら通過）
@@ -248,7 +297,7 @@ export class BusStopManager {
     const distToStop = Math.hypot(dx, dz);
     const alongError = dx * target.tx + dz * target.tz; // プラス: まだ手前、マイナス: 行き過ぎ
 
-    // 0) 始点（1/N）での前扉乗車ルール処理（前扉のみ・中扉スポーン無し）
+    // 0) 始点（1/N）での前扉乗車ルール処理（前扉のみ・中扉スポーン無し・完全停止時のみ）
     const isOriginState =
       this.boardingState === 'origin_ready' ||
       this.boardingState === 'origin_boarding' ||
@@ -260,7 +309,7 @@ export class BusStopManager {
         ? Math.hypot(originStop.x - busPoints.centerMidWorld.x, originStop.z - busPoints.centerMidWorld.z)
         : Infinity;
 
-      if (distToOrigin > 8.0) {
+      if (distToOrigin > 8.0 || this.nonServiceMode) {
         this.boardingState = 'driving';
         this.doorWarning = null;
         this.boardingPlanned = 0;
@@ -275,18 +324,18 @@ export class BusStopManager {
         this.doorWarning = midOpened ? '始発バス停です。前扉を開けて乗車させてください' : null;
 
         if (this.boardingState === 'origin_ready') {
-          if (physics.frontDoorOpen > 0.7) {
+          if (isStopped && physics.frontDoorOpen > 0.7) {
             this.boardingState = 'origin_boarding';
-            this.boardingTimer = this.transferInterval;
+            this.boardingTimer = effInterval;
             this.onStateChange?.();
           }
         }
 
         if (this.boardingState === 'origin_boarding') {
-          if (physics.frontDoorOpen > 0.7 && this.boardingToSpawn > 0) {
+          if (isStopped && physics.frontDoorOpen > 0.7 && this.boardingToSpawn > 0) {
             this.boardingTimer += dt;
-            while (this.boardingTimer >= this.transferInterval && this.boardingToSpawn > 0) {
-              this.boardingTimer -= this.transferInterval;
+            while (this.boardingTimer >= effInterval && this.boardingToSpawn > 0) {
+              this.boardingTimer -= effInterval;
               this._triggerBoardingOne(0, busPoints, physics);
             }
           }
@@ -310,7 +359,7 @@ export class BusStopManager {
           }
         }
 
-        return this._buildStatus(target, distToStop, alongError);
+        return this._buildStatus(target, distToStop, alongError, 0, physics);
       }
     }
 
@@ -332,13 +381,12 @@ export class BusStopManager {
     }
 
     // 停車前ウィンカー確認
-    if (distToStop < 65 && (winkerState.left || winkerState.hazard)) {
+    if (!this.nonServiceMode && distToStop < 65 && (winkerState.left || winkerState.hazard)) {
       this.usedLeftWinkerBeforeStop = true;
     }
 
     // 2) 停車枠内の停車判定 & バス停通過(+10m)検知
-    const isStopped = Math.abs(physics.speedKmh) < 0.55;
-    const inStopBox = Math.abs(alongError) <= 5.2 && distToStop <= 7.0;
+    const inStopBox = Math.abs(alongError) <= 5.8 && distToStop <= 7.5;
     const busS = physics.roadSample?.s ?? 0;
     const passedAlongS = busS - target.s;
     const passedStop =
@@ -369,9 +417,9 @@ export class BusStopManager {
           const dAfterNext = afterNext
             ? Math.hypot(afterNext.x - busPoints.centerMidWorld.x, afterNext.z - busPoints.centerMidWorld.z)
             : 0;
-          return this._buildStatus(nextTarget, nextDist, nextAlong, dAfterNext);
+          return this._buildStatus(nextTarget, nextDist, nextAlong, dAfterNext, physics);
         }
-        return this._buildStatus(target, distToStop, alongError, 0);
+        return this._buildStatus(target, distToStop, alongError, 0, physics);
       }
 
       this.missedStops += 1;
@@ -406,7 +454,7 @@ export class BusStopManager {
         this.boardingState = 'route_finished';
         this.onRouteComplete?.(this._buildSummary());
         this.onStateChange?.();
-        return this._buildStatus(target, distToStop, alongError, 0);
+        return this._buildStatus(target, distToStop, alongError, 0, physics);
       }
 
       this.nextStopIdx += 1;
@@ -422,21 +470,18 @@ export class BusStopManager {
       const dAfterNext = afterNext
         ? Math.hypot(afterNext.x - busPoints.centerMidWorld.x, afterNext.z - busPoints.centerMidWorld.z)
         : 0;
-      return this._buildStatus(nextTarget, nextDist, nextAlong, dAfterNext);
+      return this._buildStatus(nextTarget, nextDist, nextAlong, dAfterNext, physics);
     }
 
     if (this.boardingState === 'driving') {
       this.doorWarning = null;
-      if (isStopped && inStopBox) {
+      if (!this.nonServiceMode && isStopped && inStopBox) {
         this.boardingState = 'stopped_ready';
         if (this._demandStopIdx !== target.index) {
           this._demandStopIdx = target.index;
-          this.boardingTimer = this.transferInterval;
-          this.alightingTimer = this.transferInterval;
-          if (this.nonServiceMode) {
-            this.alightingPlanned = 0;
-            this.boardingPlanned = 0;
-          } else if (target.isTerminal) {
+          this.boardingTimer = effInterval;
+          this.alightingTimer = effInterval;
+          if (target.isTerminal) {
             this.alightingPlanned = this.passengersOnBoard;
             this.boardingPlanned = 0;
           } else {
@@ -444,18 +489,19 @@ export class BusStopManager {
               this.passengersOnBoard > 0 && this.stopRequestActive
                 ? this._randInt(1, this.passengersOnBoard)
                 : 0;
-            this.boardingPlanned = this._randInt(0, 6);
+            this.boardingPlanned = this._randInt(1, 5);
           }
           this.alightingToSpawn = this.alightingPlanned;
           this.alightingInFlight = 0;
           this.boardingToSpawn = this.boardingPlanned;
           this.boardingInFlight = 0;
           this._syncRemaining();
+          this.stopObjects?.prepareStopPassengers?.(target.index, this.boardingPlanned);
         }
         this.onStateChange?.();
       }
     } else if (this.boardingState === 'stopped_ready') {
-      if (!isStopped || !inStopBox) {
+      if (this.nonServiceMode || !isStopped || !inStopBox) {
         this.boardingState = 'driving';
         this.doorWarning = null;
         this.onStateChange?.();
@@ -474,7 +520,7 @@ export class BusStopManager {
             ? physics.midDoorOpen > 0.7
             : physics.frontDoorOpen > 0.7 || physics.midDoorOpen > 0.7;
 
-        if (canStartBoarding) {
+        if (isStopped && canStartBoarding) {
           this.boardingState = 'boarding';
           if (this._evaluatedStopIdx !== target.index) {
             this._evaluatedStopIdx = target.index;
@@ -486,60 +532,66 @@ export class BusStopManager {
     }
 
     if (this.boardingState === 'boarding') {
-      const frontOpening = Boolean(physics.frontDoorTarget) || physics.frontDoorOpen > 0.15;
-      const midOpening = Boolean(physics.midDoorTarget) || physics.midDoorOpen > 0.15;
-
-      if (target.isTerminal && this.alightingRemaining > 0 && frontOpening && !midOpening) {
-        this.doorWarning = '終点です。中扉[2]を開けて全員降車させてください';
-      } else {
-        this.doorWarning = null;
-      }
-
-      // 中扉開時のみ降車スポーン（車内中扉内側 → 歩道外側）
-      if (physics.midDoorOpen > 0.7 && this.alightingToSpawn > 0) {
-        this.alightingTimer += dt;
-        while (this.alightingTimer >= this.transferInterval && this.alightingToSpawn > 0) {
-          this.alightingTimer -= this.transferInterval;
-          this._triggerAlightingOne(target.index, busPoints, physics);
-        }
-      }
-
-      // 前扉開時のみ乗車スポーン（歩道ポール付近 → 前扉ステップ）
-      if (physics.frontDoorOpen > 0.7 && this.boardingToSpawn > 0) {
-        this.boardingTimer += dt;
-        while (this.boardingTimer >= this.transferInterval && this.boardingToSpawn > 0) {
-          this.boardingTimer -= this.transferInterval;
-          this._triggerBoardingOne(target.index, busPoints, physics);
-        }
-      }
-
-      this._syncRemaining();
-      if (
-        this.alightingToSpawn === 0 &&
-        this.alightingInFlight === 0 &&
-        this.boardingToSpawn === 0 &&
-        this.boardingInFlight === 0
-      ) {
-        if (this.stopRequestActive) {
-          this.stopRequestActive = false;
-        }
-        this.boardingState = 'completed_stop';
+      if (this.nonServiceMode) {
+        this.boardingState = 'driving';
         this.doorWarning = null;
         this.onStateChange?.();
+      } else {
+        const frontOpening = Boolean(physics.frontDoorTarget) || physics.frontDoorOpen > 0.15;
+        const midOpening = Boolean(physics.midDoorTarget) || physics.midDoorOpen > 0.15;
+
+        if (target.isTerminal && this.alightingRemaining > 0 && frontOpening && !midOpening) {
+          this.doorWarning = '終点です。中扉[2]を開けて全員降車させてください';
+        } else {
+          this.doorWarning = null;
+        }
+
+        // 中扉開・完全停止時のみ降車スポーン（車内中扉内側 → 歩道外側）
+        if (isStopped && physics.midDoorOpen > 0.7 && this.alightingToSpawn > 0) {
+          this.alightingTimer += dt;
+          while (this.alightingTimer >= effInterval && this.alightingToSpawn > 0) {
+            this.alightingTimer -= effInterval;
+            this._triggerAlightingOne(target.index, busPoints, physics);
+          }
+        }
+
+        // 前扉開・完全停止時のみ乗車スポーン（歩道待機列 → 前扉ステップ）
+        if (isStopped && physics.frontDoorOpen > 0.7 && this.boardingToSpawn > 0) {
+          this.boardingTimer += dt;
+          while (this.boardingTimer >= effInterval && this.boardingToSpawn > 0) {
+            this.boardingTimer -= effInterval;
+            this._triggerBoardingOne(target.index, busPoints, physics);
+          }
+        }
+
+        this._syncRemaining();
+        if (
+          this.alightingToSpawn === 0 &&
+          this.alightingInFlight === 0 &&
+          this.boardingToSpawn === 0 &&
+          this.boardingInFlight === 0
+        ) {
+          if (this.stopRequestActive) {
+            this.stopRequestActive = false;
+          }
+          this.boardingState = 'completed_stop';
+          this.doorWarning = null;
+          this.onStateChange?.();
+        }
       }
     } else if (this.boardingState === 'completed_stop') {
       // 両扉を閉めたら次の停留所へ進行（終点なら運行完了リザルトへ）
-      if (!physics.isDoorInterlocked()) {
+      if (this.nonServiceMode || !physics.isDoorInterlocked()) {
         this.stopRequestActive = false;
         this.hadHardBrakeInSegment = false;
         this.usedLeftWinkerBeforeStop = false;
         this.doorWarning = null;
 
-        if (this.nextStopIdx >= this.route.stops.length - 1) {
+        if (!this.nonServiceMode && this.nextStopIdx >= this.route.stops.length - 1) {
           this.boardingState = 'route_finished';
           this.onRouteComplete?.(this._buildSummary());
         } else {
-          this.nextStopIdx++;
+          if (!this.nonServiceMode) this.nextStopIdx++;
           this.boardingState = 'driving';
         }
         this.onStateChange?.();
@@ -550,7 +602,7 @@ export class BusStopManager {
     const distToNextAfterTarget = nextAfterTarget
       ? Math.hypot(nextAfterTarget.x - busPoints.centerMidWorld.x, nextAfterTarget.z - busPoints.centerMidWorld.z)
       : 0;
-    return this._buildStatus(target, distToStop, alongError, distToNextAfterTarget);
+    return this._buildStatus(target, distToStop, alongError, distToNextAfterTarget, physics);
   }
 
   _evaluatePrecision(target, busPoints, alongErrorM, physics) {

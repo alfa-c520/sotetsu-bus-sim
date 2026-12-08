@@ -327,7 +327,49 @@ export function buildBusModel(spec) {
   });
   const joukouchuGlow = makeEmissiveLamp(0.16 * sRatio, 0.39 * sRatio, joukouchuMat, Math.PI, true);
   joukouchuGlow.mesh.position.set(1.096 * sRatio, 0.806 * sRatio, zRearGlow);
-  let prevAnyDoorOpen = null;
+  const sideJoukouchuGlow = makeEmissiveLamp(0.32 * sRatio, 0.14 * sRatio, joukouchuMat, Math.PI / 2, true);
+  sideJoukouchuGlow.mesh.position.set(halfW + 0.016, roofY - 0.56, midDoorZ);
+  let prevJoukouchuOn = null;
+
+  // GLB/フォールバック両対応のドア開口・ステップ足元ライト演出（乗降視認性向上）
+  const doorOpeningMat = new THREE.MeshBasicMaterial({
+    color: 0x0b1318,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const frontDoorOpening = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.98), doorOpeningMat);
+  frontDoorOpening.rotation.y = Math.PI / 2;
+  frontDoorOpening.position.set(halfW + 0.014, floorY + 1.0, frontDoorZ);
+  frontDoorOpening.visible = false;
+
+  const midDoorOpening = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.98), doorOpeningMat);
+  midDoorOpening.rotation.y = Math.PI / 2;
+  midDoorOpening.position.set(halfW + 0.014, floorY + 1.0, midDoorZ);
+  midDoorOpening.visible = false;
+
+  const stepGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.45,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const frontStepGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.32), stepGlowMat);
+  frontStepGlow.rotation.x = -Math.PI / 2;
+  frontStepGlow.rotation.z = Math.PI / 2;
+  frontStepGlow.position.set(halfW + 0.18, floorY - 0.14, frontDoorZ);
+  frontStepGlow.visible = false;
+
+  const midStepGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.34), stepGlowMat);
+  midStepGlow.rotation.x = -Math.PI / 2;
+  midStepGlow.rotation.z = Math.PI / 2;
+  midStepGlow.position.set(halfW + 0.20, floorY - 0.14, midDoorZ);
+  midStepGlow.visible = false;
+
+  lampOverlayGroup.add(frontDoorOpening, midDoorOpening, frontStepGlow, midStepGlow);
 
   // フロントウィンカー発光プレーン（透明発光）
   const frontLeftWinkerGlow = makeGlowPlane(0.16 * sRatio, 0.12 * sRatio, '#ff9c1a', 0);
@@ -503,6 +545,7 @@ export function buildBusModel(spec) {
       leftReverseGlow,
       rightReverseGlow,
       joukouchuGlow,
+      sideJoukouchuGlow,
       headSpot,
     },
     setViewMode(mode) {
@@ -550,6 +593,15 @@ export function buildBusModel(spec) {
       midDoorGroup.position.x = halfW - 0.02 + physics.midDoorOpen * 0.08;
       midDoorGroup.position.z = midDoorZ - physics.midDoorOpen * 1.24;
 
+      const frontOpenRatio = Math.max(0, Math.min(1, physics.frontDoorOpen ?? 0));
+      const midOpenRatio = Math.max(0, Math.min(1, physics.midDoorOpen ?? 0));
+      frontDoorOpening.visible = frontOpenRatio > 0.05;
+      frontDoorOpening.scale.x = Math.max(0.05, frontOpenRatio);
+      frontStepGlow.visible = frontOpenRatio > 0.15;
+      midDoorOpening.visible = midOpenRatio > 0.05;
+      midDoorOpening.scale.x = Math.max(0.05, midOpenRatio);
+      midStepGlow.visible = midOpenRatio > 0.15;
+
       const leftOn = (winkerState.left || winkerState.hazard) && blinkOn;
       const rightOn = (winkerState.right || winkerState.hazard) && blinkOn;
       const brakeOn = Boolean(winkerState.braking || physics.parkingBrake);
@@ -559,6 +611,8 @@ export function buildBusModel(spec) {
         (physics.midDoorOpen ?? 0) > 0.01 ||
         Boolean(physics.frontDoorTarget) ||
         Boolean(physics.midDoorTarget);
+      const joukouchuOn =
+        typeof winkerState?.boardingActive === 'boolean' ? winkerState.boardingActive : anyDoorOpen;
 
       const setGlow = (g, on, op = 0.88) => {
         g.mesh.visible = on;
@@ -588,9 +642,10 @@ export function buildBusModel(spec) {
       reverseMat.emissive.setHex(0xffffff);
       reverseMat.emissiveIntensity = revOn ? 1.8 : 0;
 
-      // 乗降中表示灯（前扉または中扉が開いている間のみグリーンLED発光 0x00d864 / 強度1.8、全閉時は消灯）
+      // 乗降中表示灯（乗降アニメーション進行中のみグリーンLED発光 0x00d864 / 強度1.8、完了・全閉時は消灯）
       joukouchuGlow.mesh.visible = true;
-      if (anyDoorOpen) {
+      sideJoukouchuGlow.mesh.visible = true;
+      if (joukouchuOn) {
         joukouchuMat.map = jkOnTex;
         joukouchuMat.emissiveMap = jkOnTex;
         joukouchuMat.color.setHex(0xffffff);
@@ -603,8 +658,8 @@ export function buildBusModel(spec) {
         joukouchuMat.emissive.setHex(0x000000);
         joukouchuMat.emissiveIntensity = 0;
       }
-      if (prevAnyDoorOpen !== anyDoorOpen) {
-        prevAnyDoorOpen = anyDoorOpen;
+      if (prevJoukouchuOn !== joukouchuOn) {
+        prevJoukouchuOn = joukouchuOn;
         joukouchuMat.needsUpdate = true;
       }
 

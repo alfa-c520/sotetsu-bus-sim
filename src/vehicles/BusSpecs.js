@@ -110,8 +110,8 @@ export const BUS_SPECS = {
       dragCoeff: 0.68,
       frontalArea: 6.8,
       rollingResistance: 0.011,
-      kneelingDrop: 0.075,
-      kneelingRoll: 0.028,
+      kneelingDrop: 0.095,
+      kneelingRoll: 0.042,
       suspensionFreq: 1.55,
     },
     audio: {
@@ -173,8 +173,8 @@ export const BUS_SPECS = {
       dragCoeff: 0.66,
       frontalArea: 7.0,
       rollingResistance: 0.0115,
-      kneelingDrop: 0.075,
-      kneelingRoll: 0.026,
+      kneelingDrop: 0.095,
+      kneelingRoll: 0.040,
       suspensionFreq: 1.42,
     },
     audio: {

@@ -299,6 +299,10 @@ export class CameraController {
       const lookTarget = toWorld(ds.x + 0.04, ds.y - 0.62, ds.z + 20.0);
       this.mainCamera.position.copy(eye);
       this.mainCamera.lookAt(lookTarget);
+      const kneelRoll = (physics.kneelingAmount || 0) * (this.spec.physics?.kneelingRoll || 0) * 0.85;
+      if (Math.abs(kneelRoll) > 1e-4) {
+        this.mainCamera.rotateZ(kneelRoll);
+      }
       this.mainCamera.fov = 68;
       this.mainCamera.updateProjectionMatrix();
     } else if (this.mode === 'chase') {
