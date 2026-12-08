@@ -20,6 +20,11 @@ export function buildBusModel(spec) {
   const fallbackExteriorGroup = new THREE.Group();
   const lampOverlayGroup = new THREE.Group();
   const cockpitGroup = new THREE.Group();
+  const cockpitFrameGroup = new THREE.Group();
+  const cockpitMirrorsGroup = new THREE.Group();
+  cockpitFrameGroup.visible = false;
+  cockpitMirrorsGroup.visible = false;
+  cockpitGroup.add(cockpitFrameGroup, cockpitMirrorsGroup);
   bodyGroup.add(exteriorGroup, fallbackExteriorGroup, lampOverlayGroup, cockpitGroup);
 
   const dim = spec.dimensions;
@@ -60,6 +65,7 @@ export function buildBusModel(spec) {
   let glbLoaded = false;
   let glbMaterial = null;
   let currentViewMode = 'cockpit';
+  let mirrorCaptureMode = false;
   const texLoader = new THREE.TextureLoader();
 
   const applyDynamicEmissive = (dest) => {
@@ -79,11 +85,14 @@ export function buildBusModel(spec) {
 
   const syncViewVisibility = () => {
     const isCockpit = currentViewMode === 'cockpit';
-    cockpitGroup.visible = isCockpit;
-    exteriorGroup.visible = !isCockpit && glbLoaded;
-    fallbackExteriorGroup.visible = !isCockpit && !glbLoaded;
-    wheelRootGroup.visible = !isCockpit && !glbLoaded;
-    lampOverlayGroup.visible = !isCockpit;
+    const showExterior = mirrorCaptureMode || !isCockpit;
+    cockpitGroup.visible = isCockpit && !mirrorCaptureMode;
+    cockpitFrameGroup.visible = false;
+    cockpitMirrorsGroup.visible = false;
+    exteriorGroup.visible = showExterior && glbLoaded;
+    fallbackExteriorGroup.visible = showExterior && !glbLoaded;
+    wheelRootGroup.visible = showExterior && !glbLoaded;
+    lampOverlayGroup.visible = showExterior;
   };
 
   if (typeof window !== 'undefined') {
@@ -332,10 +341,11 @@ export function buildBusModel(spec) {
   const brakeLightMat = tailBrakeMat;
 
   // === C) コックピット視点専用内装（運転席 右側 x = -0.68） ===
+  // 視界を遮る Aピラー・上部枠・運賃箱・車体側小ミラーは専用グループで非表示化し、広い前方視界を確保する
   const windshield = new THREE.Mesh(new THREE.PlaneGeometry(dim.width - 0.22, 1.44), glassMat);
   windshield.position.set(0, floorY + 1.92, frontZ - 0.04);
   if (spec.id === 'aerostar') windshield.rotation.x = -0.09;
-  cockpitGroup.add(windshield);
+  cockpitFrameGroup.add(windshield);
 
   const pillarGeo = new THREE.BoxGeometry(0.11, 1.62, 0.14);
   const leftPillar = new THREE.Mesh(pillarGeo, darkMat);
@@ -344,7 +354,7 @@ export function buildBusModel(spec) {
   rightPillar.position.set(-halfW + 0.06, floorY + 1.94, frontZ - 0.08);
   const topBar = new THREE.Mesh(new THREE.BoxGeometry(dim.width, 0.28, 0.18), darkMat);
   topBar.position.set(0, roofY - 0.16, frontZ - 0.08);
-  cockpitGroup.add(leftPillar, rightPillar, topBar);
+  cockpitFrameGroup.add(leftPillar, rightPillar, topBar);
 
   const cockpitZ = spec.driverSeat.z;
   const driverX = spec.driverSeat.x;
@@ -389,9 +399,9 @@ export function buildBusModel(spec) {
   );
   fareScreen.rotation.y = Math.PI;
   fareScreen.position.set(0.18, roofY - 0.56, frontZ - 0.535);
-  cockpitGroup.add(fareBox, fareScreen);
+  cockpitFrameGroup.add(fareBox, fareScreen);
 
-  // 左右サイドミラー＆左アンダーミラー（コックピット視点で常時ライブ表示）
+  // 車体側 3D ミラーは運転席ビュー時は非表示（HUD 左右サイドミラー PiP へ置換）
   const mirrorArmMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
   const createMirrorHousing = (x, y, z, w, h, name) => {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, h + 0.04, 0.06), mirrorArmMat);
@@ -408,23 +418,23 @@ export function buildBusModel(spec) {
     surface.rotation.y = Math.PI;
     surface.position.set(x, y, z - 0.035);
     surface.name = name;
-    cockpitGroup.add(housing, surface);
+    cockpitMirrorsGroup.add(housing, surface);
     return { housing, surface, surfaceMat, aspect: w / h };
   };
 
   const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.04), mirrorArmMat);
   rightArm.position.set(-halfW - 0.14, floorY + 1.96, frontZ + 0.08);
-  cockpitGroup.add(rightArm);
+  cockpitMirrorsGroup.add(rightArm);
   const rightMirror = createMirrorHousing(-halfW - 0.24, floorY + 1.82, frontZ + 0.14, 0.22, 0.36, 'mirrorRight');
 
   const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.42), mirrorArmMat);
   leftArm.position.set(halfW + 0.12, floorY + 2.08, frontZ + 0.22);
-  cockpitGroup.add(leftArm);
+  cockpitMirrorsGroup.add(leftArm);
   const leftMirror = createMirrorHousing(halfW + 0.22, floorY + 1.88, frontZ + 0.42, 0.22, 0.38, 'mirrorLeft');
 
   const underArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.22), mirrorArmMat);
   underArm.position.set(halfW + 0.14, floorY + 2.18, frontZ + 0.44);
-  cockpitGroup.add(underArm);
+  cockpitMirrorsGroup.add(underArm);
   const underMirror = createMirrorHousing(halfW + 0.18, floorY + 2.10, frontZ + 0.52, 0.22, 0.22, 'mirrorUnder');
 
   // 4輪タイヤ（フォールバック用）
@@ -466,7 +476,11 @@ export function buildBusModel(spec) {
     root,
     bodyGroup,
     exteriorGroup,
+    fallbackExteriorGroup,
+    wheelRootGroup,
     cockpitGroup,
+    cockpitFrameGroup,
+    cockpitMirrorsGroup,
     destSign,
     dashPanel,
     fareDisplay,
@@ -494,6 +508,13 @@ export function buildBusModel(spec) {
     setViewMode(mode) {
       if (currentViewMode !== mode) {
         currentViewMode = mode;
+        syncViewVisibility();
+      }
+    },
+    setMirrorCaptureMode(active) {
+      const next = Boolean(active);
+      if (mirrorCaptureMode !== next) {
+        mirrorCaptureMode = next;
         syncViewVisibility();
       }
     },

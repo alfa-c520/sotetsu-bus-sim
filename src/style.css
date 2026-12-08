@@ -1181,3 +1181,134 @@ html, body {
   color: rgba(255, 255, 255, 0.5);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
 }
+
+/* 運転席ビュー限定 左右大型HUDサイドミラー枠（内部は WebGL setViewport/setScissor で直接描画） */
+.hud-mirror-frame {
+  position: fixed;
+  top: 52%;
+  transform: translateY(-50%);
+  width: clamp(112px, 13.5vw, 184px);
+  height: clamp(240px, 44vh, 400px);
+  border: 4px solid #1e293b;
+  border-radius: 16px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.68),
+    inset 0 0 0 2px rgba(148, 163, 184, 0.42);
+}
+
+.hud-mirror-left {
+  left: 14px;
+}
+
+.hud-mirror-right {
+  right: 14px;
+}
+
+.mirror-frame-label {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 画面上部 リアルタイム最接近警告（100cm以内表示・30cm未満赤色強調） */
+.hud-proximity-alert {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 18px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 2px solid #f59e0b;
+  color: #fef3c7;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.hud-proximity-alert strong {
+  font-size: 18px;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.03em;
+}
+
+.hud-proximity-alert span {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+.hud-proximity-alert.danger {
+  background: rgba(153, 27, 27, 0.94);
+  border-color: #f87171;
+  color: #ffffff;
+  animation: signal-pulse 0.45s ease-in-out infinite alternate;
+}
+
+/* 狭隘路クリアランス通過リザルトカード */
+.clearance-result-card {
+  width: min(500px, 100%);
+}
+
+.cr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.cr-item {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cr-item span {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.cr-item strong {
+  font-size: 22px;
+  font-weight: 900;
+  color: #67e8f9;
+}
+
+.cr-item strong.danger {
+  color: #fca5a5;
+}
+
+.cr-item small {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.cr-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}

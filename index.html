@@ -110,6 +110,16 @@
     <!-- 運転中HUD -->
     <div id="hud-root" class="hud-root hidden">
       <div id="hud-signal-banner" class="hud-signal-banner hidden" role="alert"></div>
+      <div id="hud-proximity-alert" class="hud-proximity-alert hidden" role="status">
+        <strong id="hud-proximity-cm">最接近：あと -- cm</strong>
+        <span id="hud-proximity-detail"></span>
+      </div>
+      <div id="hud-mirror-left" class="hud-mirror-frame hud-mirror-left hidden" aria-hidden="true">
+        <span class="mirror-frame-label">◀ 左ミラー</span>
+      </div>
+      <div id="hud-mirror-right" class="hud-mirror-frame hud-mirror-right hidden" aria-hidden="true">
+        <span class="mirror-frame-label">右ミラー ▶</span>
+      </div>
       <div class="hud-top">
         <div class="hud-panel next-stop-box">
           <div class="next-stop-head">
@@ -333,6 +343,20 @@
           <button type="button" id="btn-result-menu" class="btn-primary">スタート画面へ戻る</button>
         </div>
         <div id="result-body"></div>
+      </div>
+    </div>
+
+    <!-- 狭隘路クリアランス通過リザルト -->
+    <div id="clearance-result-modal" class="modal-backdrop hidden">
+      <div class="modal-card clearance-result-card">
+        <div class="modal-header">
+          <h2>狭隘区間 クリアランス計測結果</h2>
+          <button type="button" id="btn-clearance-close" class="btn-secondary">閉じる</button>
+        </div>
+        <div id="clearance-result-body"></div>
+        <div class="cr-actions">
+          <button type="button" id="btn-clearance-retry" class="btn-primary">↺ リセットして再挑戦</button>
+        </div>
       </div>
     </div>
 

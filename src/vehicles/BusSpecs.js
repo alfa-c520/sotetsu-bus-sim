@@ -84,7 +84,7 @@ export const BUS_SPECS = {
     },
     driverSeat: {
       x: -0.68, // 右ハンドル (Three.js ローカル -X = 右側, +X = 左側, +Z = 前方)
-      y: 2.14,
+      y: 2.15,
       z: 6.12,
     },
     doors: {

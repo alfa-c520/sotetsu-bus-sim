@@ -439,4 +439,26 @@ export class BusAudioEngine {
     osc.start(now);
     osc.stop(now + 0.055);
   }
+
+  /**
+   * 狭隘路・障害物への30cm未満接近時に短い警告ビープ音を鳴らす
+   */
+  playProximityBeep(distanceCm = 25) {
+    if (!this.initialized || !this.ctx || this.isMuted) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(30, Number(distanceCm) || 0));
+    const freq = 1150 + ((30 - clamped) / 30) * 530;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain).connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
 }

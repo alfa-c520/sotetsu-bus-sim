@@ -25,6 +25,16 @@ export const MIRROR_RT_CONFIG = {
   stencilBuffer: false,
 };
 
+// 運転席ビュー限定・大型HUDサイドミラーPiP用カメラ配置仕様
+export const HUD_MIRROR_CONFIG = {
+  fov: 38,
+  mountHeightM: 1.72,
+  mountOffsetZFromFrontAxleM: -0.55,
+  sideOutM: 0.18,
+  lookDownY: 0.12,
+  lookBackZ: -1.6,
+};
+
 export class CameraController {
   constructor(renderer, scene, busModel, spec, quality = 'standard', options = {}) {
     this.renderer = renderer;
@@ -69,11 +79,41 @@ export class CameraController {
     this._mirrorsInitialized = false;
 
     this.mirrorRigs = [
-      this._createMirrorRig('right', 42, busModel.mirrors.rightMirror),
-      this._createMirrorRig('left', 44, busModel.mirrors.leftMirror),
+      this._createMirrorRig('right', HUD_MIRROR_CONFIG.fov, busModel.mirrors.rightMirror),
+      this._createMirrorRig('left', HUD_MIRROR_CONFIG.fov, busModel.mirrors.leftMirror),
       this._createMirrorRig('under', 62, busModel.mirrors.underMirror),
     ];
     this._mirrorCycleIdx = 0;
+
+    // 運転席HUDオーバーレイ(PiP)用の鏡像ブリットシーン＆正射影カメラ
+    this._hudBlitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this._hudBlitLeft = this._createMirrorBlitPass('left', this.getMirrorRig('left'));
+    this._hudBlitRight = this._createMirrorBlitPass('right', this.getMirrorRig('right'));
+  }
+
+  getMirrorRig(id) {
+    return this.mirrorRigs.find((r) => r.id === id) || null;
+  }
+
+  _createMirrorBlitPass(id, rig) {
+    const scene = new THREE.Scene();
+    const geo = new THREE.PlaneGeometry(2, 2);
+    const uvAttr = geo.getAttribute('uv');
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setX(i, 1 - uvAttr.getX(i));
+    }
+    uvAttr.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({
+      map: rig?.rt?.texture || null,
+      toneMapped: false,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const quad = new THREE.Mesh(geo, mat);
+    quad.name = `hudMirrorBlit_${id}`;
+    quad.userData.mirrored = true;
+    scene.add(quad);
+    return { id, scene, geo, mat, quad };
   }
 
   _createMirrorRig(id, fov, mirrorObj) {
@@ -255,11 +295,11 @@ export class CameraController {
     if (this.mode === 'cockpit') {
       const ds = this.spec.driverSeat;
       const eye = toWorld(ds.x, ds.y, ds.z);
-      // 前方＋少し下向き（フロントガラス＋ダッシュボード＋路面白線を見渡す）
-      const lookTarget = toWorld(ds.x + 0.08, ds.y - 0.72, ds.z + 18.0);
+      // 運転席アイポイント（エルガ地上高 2.15m・右側）からフロントガラス越しの広い前方道路を見渡す
+      const lookTarget = toWorld(ds.x + 0.04, ds.y - 0.62, ds.z + 20.0);
       this.mainCamera.position.copy(eye);
       this.mainCamera.lookAt(lookTarget);
-      this.mainCamera.fov = 66;
+      this.mainCamera.fov = 68;
       this.mainCamera.updateProjectionMatrix();
     } else if (this.mode === 'chase') {
       const eye = toWorld(0, dim.height + 2.15, -dim.rearOverhang - 7.8);
@@ -289,15 +329,19 @@ export class CameraController {
       this.mainCamera.updateProjectionMatrix();
     }
 
-    // コックピット視点時のみミラーRenderTargetを更新
+    // コックピット視点時のみミラーRenderTargetを更新（俯瞰等の別視点では負荷・描画ともオフ）
     if (this.mirrorsEnabled && this.mode === 'cockpit') {
       if (!this._mirrorsInitialized) {
-        // 初回フレームは全3枚を即時描画して未初期化の黒画面を防ぐ
         for (const rig of this.mirrorRigs) {
           this._renderMirror(rig, toWorld);
         }
         this._mirrorsInitialized = true;
         this._mirrorFrameCount = 1;
+      } else if (this.mirrorFrameSkip <= 1) {
+        // 標準60fps設定時は左右大型HUDミラーを毎フレーム更新
+        this._renderMirror(this.mirrorRigs[0], toWorld);
+        this._renderMirror(this.mirrorRigs[1], toWorld);
+        this._mirrorFrameCount++;
       } else {
         if (this._mirrorFrameCount % this.mirrorFrameSkip === 0) {
           const rig = this.mirrorRigs[this._mirrorCycleIdx];
@@ -313,15 +357,18 @@ export class CameraController {
     const dim = this.spec.dimensions;
     const halfW = dim.width * 0.5;
     const frontZ = dim.wheelbase + dim.frontOverhang;
+    const mountY = HUD_MIRROR_CONFIG.mountHeightM;
+    const mountZ = dim.wheelbase + HUD_MIRROR_CONFIG.mountOffsetZFromFrontAxleM;
+    const sideOut = HUD_MIRROR_CONFIG.sideOutM;
 
     if (rig.id === 'right') {
-      const pos = toWorld(-halfW - 0.28, dim.floorHeight + 1.85, frontZ + 0.15);
-      const look = toWorld(-halfW - 0.9, 1.25, -4.0);
+      const pos = toWorld(-(halfW + sideOut), mountY, mountZ);
+      const look = toWorld(-(halfW + 0.42), HUD_MIRROR_CONFIG.lookDownY, HUD_MIRROR_CONFIG.lookBackZ);
       rig.cam.position.copy(pos);
       rig.cam.lookAt(look);
     } else if (rig.id === 'left') {
-      const pos = toWorld(halfW + 0.24, dim.floorHeight + 1.9, frontZ + 0.45);
-      const look = toWorld(halfW + 0.85, 1.15, -4.2);
+      const pos = toWorld(halfW + sideOut, mountY, mountZ);
+      const look = toWorld(halfW + 0.42, HUD_MIRROR_CONFIG.lookDownY, HUD_MIRROR_CONFIG.lookBackZ);
       rig.cam.position.copy(pos);
       rig.cam.lookAt(look);
     } else {
@@ -332,7 +379,7 @@ export class CameraController {
       rig.cam.lookAt(look);
     }
 
-    // Mali-G77等モバイルGPUでのフィードバックループ防止：ミラー描画中は全ミラーメッシュを非表示化
+    // サイドミラー描画中は車体側面と後輪タイヤが一時的に映るよう切り替え、ミラー面自体は非表示化
     const prevVisibility = this.mirrorRigs.map((r) => ({
       surface: r.mirrorObj.surface.visible,
       housing: r.mirrorObj.housing.visible,
@@ -342,6 +389,7 @@ export class CameraController {
     const prevShadowAuto = hadShadowMap ? this.renderer.shadowMap.autoUpdate : false;
 
     try {
+      this.busModel.setMirrorCaptureMode?.(true);
       for (const r of this.mirrorRigs) {
         r.mirrorObj.surface.visible = false;
         r.mirrorObj.housing.visible = false;
@@ -352,6 +400,7 @@ export class CameraController {
       this.renderer.clear();
       this.renderer.render(this.scene, rig.cam);
     } finally {
+      this.busModel.setMirrorCaptureMode?.(false);
       this.renderer.setRenderTarget(prevTarget);
       if (hadShadowMap) this.renderer.shadowMap.autoUpdate = prevShadowAuto;
       this.mirrorRigs.forEach((r, idx) => {
@@ -361,9 +410,69 @@ export class CameraController {
     }
   }
 
+  isHudMirrorsVisible() {
+    return !this.topDownActive && this.mode === 'cockpit' && this.mirrorsEnabled;
+  }
+
+  _computeDefaultHudMirrorRects(viewWidth, viewHeight) {
+    const w = Math.round(Math.max(112, Math.min(184, viewWidth * 0.135)));
+    const h = Math.round(Math.max(240, Math.min(400, viewHeight * 0.44)));
+    const marginX = 14;
+    const y = Math.round(Math.max(16, viewHeight * 0.48 - h * 0.5));
+    return {
+      left: { x: marginX, y, width: w, height: h },
+      right: { x: Math.max(0, Math.round(viewWidth - marginX - w)), y, width: w, height: h },
+    };
+  }
+
+  /**
+   * 運転席ビュー限定で、renderer.setViewport / setScissor を用いて
+   * 画面左右端に鏡像の縦長大型サイドミラー映像をPiPオーバーレイ描画する
+   */
+  renderHudMirrors(viewWidth, viewHeight, rects = null) {
+    if (!this.isHudMirrorsVisible()) return false;
+    const safeW = Math.max(1, Math.round(viewWidth || 1280));
+    const safeH = Math.max(1, Math.round(viewHeight || 720));
+    const resolved = rects || this._computeDefaultHudMirrorRects(safeW, safeH);
+
+    const passes = [
+      { rect: resolved.left, rig: this.getMirrorRig('left'), blit: this._hudBlitLeft },
+      { rect: resolved.right, rig: this.getMirrorRig('right'), blit: this._hudBlitRight },
+    ];
+
+    const prevAutoClear = this.renderer.autoClear;
+    try {
+      this.renderer.autoClear = false;
+      this.renderer.setScissorTest?.(true);
+      for (const p of passes) {
+        if (!p.rect || !p.rig || !p.blit) continue;
+        const { x, y, width, height } = p.rect;
+        if (width <= 2 || height <= 2) continue;
+        const targetAspect = width / height;
+        if (Math.abs(p.rig.cam.aspect - targetAspect) > 1e-3) {
+          p.rig.cam.aspect = targetAspect;
+          p.rig.cam.updateProjectionMatrix();
+        }
+        this.renderer.setViewport?.(x, y, width, height);
+        this.renderer.setScissor?.(x, y, width, height);
+        this.renderer.clearDepth?.();
+        this.renderer.render(p.blit.scene, this._hudBlitCamera);
+      }
+    } finally {
+      if (prevAutoClear !== undefined) this.renderer.autoClear = prevAutoClear;
+      this.renderer.setScissorTest?.(false);
+      this.renderer.setViewport?.(0, 0, safeW, safeH);
+    }
+    return true;
+  }
+
   dispose() {
     for (const rig of this.mirrorRigs) {
       rig.rt.dispose();
     }
+    this._hudBlitLeft?.geo.dispose();
+    this._hudBlitLeft?.mat.dispose();
+    this._hudBlitRight?.geo.dispose();
+    this._hudBlitRight?.mat.dispose();
   }
 }

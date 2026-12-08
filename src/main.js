@@ -26,6 +26,7 @@ import { CalibrationModal } from './ui/CalibrationModal.js';
 import { registerServiceWorker } from './pwa/registerSW.js';
 import { createIchizawaVerificationRoutes } from './verification/IchizawaCorridor.js';
 import { PassingVerificationManager } from './verification/PassingVerificationManager.js';
+import { ClearanceTracker } from './verification/ClearanceTracker.js';
 
 class SotetsuBusSimApp {
   constructor() {
@@ -466,8 +467,58 @@ class SotetsuBusSimApp {
     updateFareBoard({ stopRequestActive: false });
 
     const stepper = new FixedTimestepRunner(FIXED_DT, MAX_FRAME_DT);
+    const clearanceTracker = new ClearanceTracker(spec, routeLoader, { isPassingMode });
     let lastStopStatus = stopManager.update(0, physics, winkerState);
     let simPaused = false;
+
+    const elMirrorLeft = document.getElementById('hud-mirror-left');
+    const elMirrorRight = document.getElementById('hud-mirror-right');
+    const elProximityAlert = document.getElementById('hud-proximity-alert');
+    const elProximityCm = document.getElementById('hud-proximity-cm');
+    const elProximityDetail = document.getElementById('hud-proximity-detail');
+    const elClearanceModal = document.getElementById('clearance-result-modal');
+    const elClearanceBody = document.getElementById('clearance-result-body');
+    const elClearanceCloseBtn = document.getElementById('btn-clearance-close');
+    const elClearanceRetryBtn = document.getElementById('btn-clearance-retry');
+
+    const hideClearanceResultModal = () => {
+      elClearanceModal?.classList.add('hidden');
+    };
+    const showClearanceResultModal = () => {
+      const sum = clearanceTracker.getSummary();
+      clearanceTracker.markResultShown();
+      if (elClearanceBody) {
+        const minText = sum.minClearanceCm !== null ? `${sum.minClearanceCm} cm` : '-- cm';
+        const minCls = sum.minClearanceCm !== null && sum.minClearanceCm < 30 ? 'danger' : '';
+        const cntCls = sum.contactCount > 0 ? 'danger' : '';
+        const targetsText = sum.contactTargets.length > 0 ? `接触対象: ${sum.contactTargets.join('・')}` : '接触なし（クリア走行）';
+        elClearanceBody.innerHTML = `
+          <div class="cr-grid">
+            <div class="cr-item">
+              <span>最小クリアランス</span>
+              <strong class="${minCls}">${minText}</strong>
+              <small>${sum.targetLabel}（${sum.busPartLabel}）</small>
+            </div>
+            <div class="cr-item">
+              <span>接触回数</span>
+              <strong class="${cntCls}">${sum.contactCount} 回</strong>
+              <small>${targetsText}</small>
+            </div>
+          </div>
+        `;
+      }
+      elClearanceModal?.classList.remove('hidden');
+    };
+    const performPassingReset = () => {
+      simPaused = false;
+      stepper.reset();
+      clearanceTracker.reset();
+      hideClearanceResultModal();
+      passingManager?.reset(physics);
+      signalManager.resetTracking();
+      cameraCtrl.resetToOverhead();
+      syncPassingPanelState();
+    };
 
     const elPassCurbCm = document.getElementById('pass-curb-cm');
     const elPassTireStatus = document.getElementById('pass-tire-status');
@@ -657,6 +708,8 @@ class SotetsuBusSimApp {
     };
 
     const passingAbort = new AbortController();
+    elClearanceCloseBtn?.addEventListener('click', () => hideClearanceResultModal(), { signal: passingAbort.signal });
+    elClearanceRetryBtn?.addEventListener('click', () => performPassingReset(), { signal: passingAbort.signal });
     if (isPassingMode && passingManager) {
       const sig = { signal: passingAbort.signal };
       elPassPauseBtn?.addEventListener('click', () => togglePassingPause(), sig);
@@ -667,13 +720,8 @@ class SotetsuBusSimApp {
             if (simDir !== 'outbound') return;
             passingStartPoint = btn.dataset.passPanelStart;
             passingStartS = resolvePassingStartS();
-            simPaused = false;
-            stepper.reset();
             passingManager.setStartS(passingStartS);
-            passingManager.reset(physics);
-            signalManager.resetTracking();
-            cameraCtrl.resetToOverhead();
-            syncPassingPanelState();
+            performPassingReset();
           },
           sig
         );
@@ -681,12 +729,13 @@ class SotetsuBusSimApp {
       document.getElementById('btn-pass-reset')?.addEventListener(
         'click',
         () => {
-          simPaused = false;
-          stepper.reset();
-          passingManager.reset(physics);
-          signalManager.resetTracking();
-          cameraCtrl.resetToOverhead();
-          syncPassingPanelState();
+          if (clearanceTracker.hasMoved && !clearanceTracker.resultShown) {
+            simPaused = true;
+            syncPassingPanelState();
+            showClearanceResultModal();
+            return;
+          }
+          performPassingReset();
         },
         sig
       );
@@ -1005,6 +1054,33 @@ class SotetsuBusSimApp {
       }
       cameraCtrl.update(renderPose, frameDt > 0 ? frameDt : FIXED_DT);
 
+      const prox = clearanceTracker.update(
+        simPaused ? 0 : (frameDt > 0 ? frameDt : FIXED_DT),
+        physics,
+        passingManager?.lastMeasurement || null
+      );
+      if (elProximityAlert) {
+        if (prox.showAlert) {
+          elProximityAlert.classList.remove('hidden');
+          elProximityAlert.classList.toggle('danger', prox.isDanger);
+          if (elProximityCm) {
+            elProximityCm.textContent = `最接近：あと ${prox.distanceCm} cm`;
+          }
+          if (elProximityDetail) {
+            elProximityDetail.textContent = `${prox.targetLabel}（${prox.busPartLabel}）`;
+          }
+        } else {
+          elProximityAlert.classList.add('hidden');
+          elProximityAlert.classList.remove('danger');
+        }
+      }
+      if (prox.shouldBeep && !simPaused) {
+        this.audio.playProximityBeep(prox.distanceCm);
+      }
+      if (prox.narrowJustCompleted && !clearanceTracker.resultShown) {
+        showClearanceResultModal();
+      }
+
       if (frameDt > 0) {
         this.audio.update(frameDt, {
           rpm: physics.rpm,
@@ -1025,7 +1101,37 @@ class SotetsuBusSimApp {
         CAMERA_LABELS[cameraCtrl.getActiveModeKey()] || cameraCtrl.mode
       );
 
+      const showHudMirrors = cameraCtrl.isHudMirrorsVisible();
+      elMirrorLeft?.classList.toggle('hidden', !showHudMirrors);
+      elMirrorRight?.classList.toggle('hidden', !showHudMirrors);
+
       renderer.render(scene, cameraCtrl.getActiveCamera());
+      if (showHudMirrors) {
+        const viewW = window.innerWidth;
+        const viewH = window.innerHeight;
+        let rects = null;
+        if (elMirrorLeft && elMirrorRight) {
+          const rL = elMirrorLeft.getBoundingClientRect();
+          const rR = elMirrorRight.getBoundingClientRect();
+          if (rL.width > 4 && rL.height > 4 && rR.width > 4 && rR.height > 4) {
+            rects = {
+              left: {
+                x: Math.round(rL.left),
+                y: Math.round(viewH - rL.bottom),
+                width: Math.round(rL.width),
+                height: Math.round(rL.height),
+              },
+              right: {
+                x: Math.round(rR.left),
+                y: Math.round(viewH - rR.bottom),
+                width: Math.round(rR.width),
+                height: Math.round(rR.height),
+              },
+            };
+          }
+        }
+        cameraCtrl.renderHudMirrors(viewW, viewH, rects);
+      }
       this.rafId = requestAnimationFrame(tick);
     };
 
@@ -1048,6 +1154,10 @@ class SotetsuBusSimApp {
     }
     document.getElementById('passing-measure-hud')?.classList.add('hidden');
     document.getElementById('passing-panel')?.classList.add('hidden');
+    document.getElementById('hud-mirror-left')?.classList.add('hidden');
+    document.getElementById('hud-mirror-right')?.classList.add('hidden');
+    document.getElementById('hud-proximity-alert')?.classList.add('hidden');
+    document.getElementById('clearance-result-modal')?.classList.add('hidden');
     document.getElementById('btn-sw-front-door')?.classList.remove('hidden');
     document.getElementById('btn-sw-mid-door')?.classList.remove('hidden');
     this.hud.hideSignalBanner();
