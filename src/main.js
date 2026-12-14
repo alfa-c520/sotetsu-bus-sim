@@ -27,6 +27,8 @@ import { registerServiceWorker } from './pwa/registerSW.js';
 import { createIchizawaVerificationRoutes } from './verification/IchizawaCorridor.js';
 import { PassingVerificationManager } from './verification/PassingVerificationManager.js';
 import { ClearanceTracker } from './verification/ClearanceTracker.js';
+import { DepotYardRoute, DEPOT_SPAWN_POSE } from './verification/YokohamaDepotLayout.js';
+import { YokohamaDepotManager } from './verification/YokohamaDepotManager.js';
 
 class SotetsuBusSimApp {
   constructor() {
@@ -227,6 +229,11 @@ class SotetsuBusSimApp {
         startPoint: this.selectedPassingStart,
       })
     );
+    document.getElementById('btn-start-depot-mode')?.addEventListener('click', () =>
+      this.startSimulation({
+        mode: 'depot_parking',
+      })
+    );
     document.getElementById('btn-menu-cal')?.addEventListener('click', () => this.calibrationModal.open());
     document.getElementById('btn-result-menu')?.addEventListener('click', () => {
       document.getElementById('result-modal')?.classList.add('hidden');
@@ -262,13 +269,23 @@ class SotetsuBusSimApp {
 
   startSimulation(options = {}) {
     const isPassingMode = options.mode === 'passing';
+    const isDepotMode = options.mode === 'depot_parking';
     const simDir = isPassingMode ? options.direction || this.selectedPassingDirection || 'outbound' : this.selectedDirection;
     let routeEntry;
     let routeData;
     let oppRouteData = null;
     let allPolylines = [];
 
-    if (isPassingMode) {
+    if (isDepotMode) {
+      routeEntry = {
+        id: 'yokohama_depot_parking',
+        routeNo: '横浜車庫',
+        title: '相鉄バス 横浜営業所 車庫入れ',
+        outbound: { destText: '回送', viaBadge: '', sub: 'Yokohama Depot' },
+        inbound: { destText: '横浜車庫', viaBadge: '', sub: 'Yokohama Depot' },
+      };
+      routeData = null;
+    } else if (isPassingMode) {
       const ichizawa = createIchizawaVerificationRoutes();
       routeEntry = ichizawa.entry;
       routeData = ichizawa[simDir];
@@ -291,10 +308,10 @@ class SotetsuBusSimApp {
 
     const quality = this._resolveQuality();
     const spec = BUS_SPECS[this.selectedBusId] || BUS_SPECS.erga;
-    const routeLoader = new RouteLoader(routeData, simDir);
+    const routeLoader = isDepotMode ? new DepotYardRoute() : new RouteLoader(routeData, simDir);
     const oppRouteLoader = oppRouteData ? new RouteLoader(oppRouteData, simDir === 'outbound' ? 'inbound' : 'outbound') : null;
 
-    const startPoints = routeData.meta?.startPoints || {};
+    const startPoints = routeData?.meta?.startPoints || {};
     let passingStartPoint =
       simDir === 'outbound' ? options.startPoint || this.selectedPassingStart || 'after_turn' : 'default';
     const resolvePassingStartS = () => {
@@ -305,13 +322,16 @@ class SotetsuBusSimApp {
     };
     let passingStartS = resolvePassingStartS();
 
+    const hideDoors = isPassingMode || isDepotMode;
     document.activeElement?.blur?.();
     document.getElementById('start-screen')?.classList.add('hidden');
     document.getElementById('hud-root')?.classList.remove('hidden');
     document.getElementById('passing-measure-hud')?.classList.toggle('hidden', !isPassingMode);
     document.getElementById('passing-panel')?.classList.toggle('hidden', !isPassingMode);
-    document.getElementById('btn-sw-front-door')?.classList.toggle('hidden', isPassingMode);
-    document.getElementById('btn-sw-mid-door')?.classList.toggle('hidden', isPassingMode);
+    document.getElementById('depot-measure-hud')?.classList.toggle('hidden', !isDepotMode);
+    document.getElementById('depot-panel')?.classList.toggle('hidden', !isDepotMode);
+    document.getElementById('btn-sw-front-door')?.classList.toggle('hidden', hideDoors);
+    document.getElementById('btn-sw-mid-door')?.classList.toggle('hidden', hideDoors);
 
     const canvas = document.getElementById('sim-canvas');
     const renderer = new THREE.WebGLRenderer({
@@ -327,12 +347,14 @@ class SotetsuBusSimApp {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
-    const world = new WorldBuilder(scene, routeLoader, quality, allPolylines);
-    world.build();
+    const world = isDepotMode ? null : new WorldBuilder(scene, routeLoader, quality, allPolylines);
+    world?.build();
 
-    const stopObjects = new BusStopObjects(scene, routeLoader, world.roadMask, world.filteredSideRoads, {
-      disablePassengers: isPassingMode,
-    });
+    const stopObjects = isDepotMode
+      ? null
+      : new BusStopObjects(scene, routeLoader, world.roadMask, world.filteredSideRoads, {
+          disablePassengers: isPassingMode,
+        });
     const busModel = buildBusModel(spec);
     scene.add(busModel.root);
 
@@ -340,14 +362,23 @@ class SotetsuBusSimApp {
     if (isPassingMode && Number.isFinite(passingStartS)) {
       physics.resetToS(passingStartS);
     }
-    world.update(0, physics);
+
+    let depotAreaFilter = this.selectedDepotArea || 'all';
+    const depotManager = isDepotMode
+      ? new YokohamaDepotManager(scene, spec, routeLoader, quality, { areaFilter: depotAreaFilter })
+      : null;
+    if (depotManager) {
+      depotManager.resetEgoToSpawn(physics);
+    }
+
+    world?.update(0, physics);
     const mirrorFrameSkip = this.mirrorHalfRate || quality === 'low' ? 2 : 1;
     const cameraCtrl = new CameraController(renderer, scene, busModel, spec, quality, {
       mirrorFrameSkip,
-      initialTopDown: isPassingMode,
-      orthoHeightM: 32.0,
-      orthoPitchDeg: 80.0,
-      orthoZoom: 15.0,
+      initialTopDown: isPassingMode || isDepotMode,
+      orthoHeightM: isDepotMode ? 36.0 : 32.0,
+      orthoPitchDeg: isDepotMode ? 84.0 : 80.0,
+      orthoZoom: isDepotMode ? 24.0 : 15.0,
     });
 
     const passingManager =
@@ -367,7 +398,7 @@ class SotetsuBusSimApp {
     const destOptions = getDestinationOptionsForRoute(routeEntry);
 
     const stopManager = new BusStopManager(routeLoader, this.audio, stopObjects, {
-      disableStopActions: isPassingMode,
+      disableStopActions: isPassingMode || isDepotMode,
     });
     stopManager.onEvaluation = (rec) => this.hud.showEvaluation(rec);
     stopManager.onStopPassed = ({ stop, penalty }) => {
@@ -384,7 +415,9 @@ class SotetsuBusSimApp {
       });
 
     this.hud.hideSignalBanner();
-    const signalManager = new TrafficSignalManager(world.trafficLights, this.audio);
+    const signalManager = isDepotMode
+      ? { update() {}, resetTracking() {}, trafficLights: [] }
+      : new TrafficSignalManager(world.trafficLights, this.audio);
     signalManager.onRedViolation = ({ penalty }) => {
       stopManager.recordRedLightViolation(penalty);
       this.hud.showSignalBanner('red', '🚨 信号無視！運行評価大幅減点（-500pt）', 3000);
@@ -394,8 +427,8 @@ class SotetsuBusSimApp {
       this.hud.showSignalBanner('yellow', '⚠ 黄色信号進入（注意）', 2500);
     };
 
-    // 初期方向幕を路線系統・方向に合わせて設定
-    let destIndex = simDir === 'outbound' ? 0 : 1;
+    // 初期方向幕を路線系統・方向に合わせて設定（車庫入れモードは「回送」）
+    let destIndex = isDepotMode ? 2 : simDir === 'outbound' ? 0 : 1;
     busModel.destSign.update(destOptions[destIndex]);
     stopManager.setNonServiceMode(Boolean(destOptions[destIndex]?.isNonService));
 
@@ -410,6 +443,15 @@ class SotetsuBusSimApp {
     };
 
     const updateFareBoard = (status) => {
+      if (isDepotMode) {
+        busModel.fareDisplay.update({
+          stopName: `横浜営業所 車庫入れ（${depotManager?.layout?.targetStallId || '--'}）`,
+          nextStopName: '',
+          stopRequest: false,
+          isVerification: true,
+        });
+        return;
+      }
       if (isPassingMode) {
         busModel.fareDisplay.update({
           stopName: '市沢町 ⇔ 環2市沢下町',
@@ -551,8 +593,70 @@ class SotetsuBusSimApp {
     const elPassPoleSVal = document.getElementById('pass-pole-s-val');
     const elPassStartRow = document.getElementById('pass-start-panel-row');
 
+    const elDepotModal = document.getElementById('depot-result-modal');
+    const elDepotBody = document.getElementById('depot-result-body');
+    const hideDepotResultModal = () => {
+      elDepotModal?.classList.add('hidden');
+    };
+    const showDepotResultModal = (sum) => {
+      if (!sum || !elDepotModal || !elDepotBody) return;
+      const targetNote = sum.isDesignatedTarget
+        ? `指定枠 ${sum.matchedStallId} へ入庫完了`
+        : `空き枠 ${sum.matchedStallId} へ入庫（指定枠: ${sum.targetStallId}）`;
+      const minCmText = sum.minClearanceCm >= 999 ? '-- cm' : `${sum.minClearanceCm} cm`;
+      const minCls = sum.minClearanceCm < 30 ? 'danger' : '';
+      const cntCls = sum.contactCount > 0 ? 'danger' : '';
+      const contactDetail =
+        sum.contactCount > 0 ? `接触対象: ${sum.contactTargets.join('・')}` : '無接触（ノーミス）';
+      elDepotBody.innerHTML = `
+        <div class="cr-grid">
+          <div class="cr-item">
+            <span>入庫判定</span>
+            <strong>${sum.matchedStallId}</strong>
+            <small>${targetNote}（誤差 ${sum.angleErrDeg.toFixed(1)}°）</small>
+          </div>
+          <div class="cr-item">
+            <span>所要時間 / 切り返し</span>
+            <strong>${sum.elapsedSec.toFixed(1)} 秒</strong>
+            <small>切り返し ${sum.reversalCount} 回（エリア: ${sum.areaLabel}）</small>
+          </div>
+          <div class="cr-item">
+            <span>最小クリアランス</span>
+            <strong class="${minCls}">${minCmText}</strong>
+            <small>対象: ${sum.minClearanceTarget}</small>
+          </div>
+          <div class="cr-item">
+            <span>接触回数</span>
+            <strong class="${cntCls}">${sum.contactCount} 回</strong>
+            <small>${contactDetail}</small>
+          </div>
+        </div>
+      `;
+      elDepotModal.classList.remove('hidden');
+    };
+    if (depotManager) {
+      depotManager.onComplete = (sum) => {
+        this.hud.showSignalBanner('info', `🎉 横浜営業所 車庫入れ完了（${sum.matchedStallId} / ${sum.elapsedSec.toFixed(1)}秒）！`, 4000);
+        showDepotResultModal(sum);
+      };
+    }
+
+    const elDepotAdjCm = document.getElementById('depot-adj-cm');
+    const elDepotAdjSub = document.getElementById('depot-adj-sub');
+    const elDepotBackCm = document.getElementById('depot-back-cm');
+    const elDepotBackSub = document.getElementById('depot-back-sub');
+    const elDepotObsCm = document.getElementById('depot-obs-cm');
+    const elDepotObsSub = document.getElementById('depot-obs-sub');
+    const elDepotTargetLbl = document.getElementById('depot-target-label');
+    const elDepotStatusSub = document.getElementById('depot-status-sub');
+    const elDepotPauseBtn = document.getElementById('btn-depot-pause');
+    const elDepotTopdownBtn = document.getElementById('btn-depot-topdown');
+    const elDepotFollowBtn = document.getElementById('btn-depot-follow');
+    const elDepotOverlayBtn = document.getElementById('btn-depot-overlay');
+    const elDepotSweepMetrics = document.getElementById('depot-sweep-metrics');
+
     const togglePassingPause = () => {
-      if (!isPassingMode) return;
+      if (!isPassingMode && !isDepotMode) return;
       simPaused = !simPaused;
       stepper.reset();
       if (simPaused) {
@@ -576,13 +680,13 @@ class SotetsuBusSimApp {
         winkerState.hazard = !winkerState.hazard;
       },
       frontDoor: () => {
-        if (isPassingMode) return;
+        if (isPassingMode || isDepotMode) return;
         if (physics.toggleFrontDoor()) {
           this.audio.playDoorOperation(physics.frontDoorTarget);
         }
       },
       midDoor: () => {
-        if (isPassingMode) return;
+        if (isPassingMode || isDepotMode) return;
         if (physics.toggleMidDoor()) {
           this.audio.playDoorOperation(physics.midDoorTarget);
         }
@@ -626,6 +730,14 @@ class SotetsuBusSimApp {
       },
       resetRoad: () => {
         stepper.reset();
+        if (isDepotMode && depotManager) {
+          hideDepotResultModal();
+          depotManager.resetSameLayout(physics);
+          cameraCtrl.resetToOverhead();
+          syncPassingPanelState();
+          this.hud.showSignalBanner('info', '↺ 進入ゲート前へ車両を戻しました', 1800);
+          return;
+        }
         physics.resetToNearestRoad();
         signalManager.resetTracking();
         if (passingManager) {
@@ -653,6 +765,25 @@ class SotetsuBusSimApp {
       elPassPauseBtn?.classList.toggle('active', simPaused);
       if (elPassPauseBtn) {
         elPassPauseBtn.textContent = simPaused ? '▶ 再開[P]' : '⏸ 一時停止[P]';
+      }
+      if (depotManager) {
+        elDepotTopdownBtn?.classList.toggle('active', cameraCtrl.topDownActive);
+        elDepotFollowBtn?.classList.toggle('active', cameraCtrl.orthoFollow);
+        if (elDepotFollowBtn) {
+          elDepotFollowBtn.textContent = cameraCtrl.orthoFollow ? '追従' : '固定';
+        }
+        elDepotPauseBtn?.classList.toggle('active', simPaused);
+        if (elDepotPauseBtn) {
+          elDepotPauseBtn.textContent = simPaused ? '▶ 再開' : '⏸ 一時停止';
+        }
+        elDepotOverlayBtn?.classList.toggle('active', depotManager.overlayVisible);
+        document.querySelectorAll('[data-depot-area]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.depotArea === depotManager.areaFilter);
+        });
+        document.querySelectorAll('[data-depot-sweep-toggle]').forEach((btn) => {
+          const k = btn.dataset.depotSweepToggle;
+          btn.classList.toggle('active', Boolean(depotManager.sweepOverlay?.toggles?.[k]));
+        });
       }
       if (passingManager) {
         elPassStartRow?.classList.toggle('hidden', !(isPassingMode && simDir === 'outbound'));
@@ -713,6 +844,73 @@ class SotetsuBusSimApp {
     const passingAbort = new AbortController();
     elClearanceCloseBtn?.addEventListener('click', () => hideClearanceResultModal(), { signal: passingAbort.signal });
     elClearanceRetryBtn?.addEventListener('click', () => performPassingReset(), { signal: passingAbort.signal });
+    if (isDepotMode && depotManager) {
+      const sig = { signal: passingAbort.signal };
+      const performDepotReroll = (nextArea = depotManager.areaFilter) => {
+        simPaused = false;
+        stepper.reset();
+        hideDepotResultModal();
+        depotAreaFilter = nextArea;
+        this.selectedDepotArea = nextArea;
+        depotManager.reroll(nextArea, physics);
+        cameraCtrl.resetToOverhead();
+        updateFareBoard();
+        syncPassingPanelState();
+        this.hud.showSignalBanner(
+          'info',
+          `🎲 枠を再抽選しました：指定枠 ${depotManager.layout.targetStallId}（${depotManager.layout.targetStall.areaLabel}）`,
+          2800
+        );
+      };
+      const performDepotRetry = () => {
+        simPaused = false;
+        stepper.reset();
+        hideDepotResultModal();
+        depotManager.resetSameLayout(physics);
+        cameraCtrl.resetToOverhead();
+        syncPassingPanelState();
+      };
+      elDepotPauseBtn?.addEventListener('click', () => togglePassingPause(), sig);
+      document.getElementById('btn-depot-reset')?.addEventListener('click', performDepotRetry, sig);
+      document.getElementById('btn-depot-reroll')?.addEventListener('click', () => performDepotReroll(), sig);
+      document.querySelectorAll('[data-depot-area]').forEach((btn) => {
+        btn.addEventListener('click', () => performDepotReroll(btn.dataset.depotArea), sig);
+      });
+      elDepotTopdownBtn?.addEventListener('click', () => actionHandlers.topDownCamera(), sig);
+      document.getElementById('btn-depot-zoom-in')?.addEventListener('click', () => cameraCtrl.adjustOrthoZoom(0.8), sig);
+      document.getElementById('btn-depot-zoom-out')?.addEventListener('click', () => cameraCtrl.adjustOrthoZoom(1.25), sig);
+      elDepotFollowBtn?.addEventListener(
+        'click',
+        () => {
+          cameraCtrl.toggleOrthoFollow();
+          syncPassingPanelState();
+        },
+        sig
+      );
+      elDepotOverlayBtn?.addEventListener(
+        'click',
+        () => {
+          depotManager.setOverlayVisible(!depotManager.overlayVisible);
+          syncPassingPanelState();
+        },
+        sig
+      );
+      document.querySelectorAll('[data-depot-sweep-toggle]').forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            const key = btn.dataset.depotSweepToggle;
+            const cur = Boolean(depotManager.sweepOverlay?.toggles?.[key]);
+            depotManager.setSweepToggle(key, !cur);
+            syncPassingPanelState();
+          },
+          sig
+        );
+      });
+      document.getElementById('btn-depot-result-close')?.addEventListener('click', () => hideDepotResultModal(), sig);
+      document.getElementById('btn-depot-result-retry')?.addEventListener('click', performDepotRetry, sig);
+      document.getElementById('btn-depot-result-reroll')?.addEventListener('click', () => performDepotReroll(), sig);
+    }
     if (isPassingMode && passingManager) {
       const sig = { signal: passingAbort.signal };
       elPassPauseBtn?.addEventListener('click', () => togglePassingPause(), sig);
@@ -950,12 +1148,14 @@ class SotetsuBusSimApp {
 
     let prevTime = performance.now();
     let elapsed = 0;
+    let depotBeepCooldown = 0;
 
     const tick = (now) => {
       if (!this.session) return;
       const rawFrameDt = (now - prevTime) / 1000;
       prevTime = now;
       const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, rawFrameDt));
+      if (depotBeepCooldown > 0) depotBeepCooldown = Math.max(0, depotBeepCooldown - frameDt);
 
       const input = this.input.poll();
 
@@ -968,9 +1168,12 @@ class SotetsuBusSimApp {
           if (passingManager) {
             passingManager.update(fixedDt, physics);
           }
+          if (depotManager) {
+            depotManager.update(fixedDt, physics);
+          }
           signalManager.update(physics, elapsed);
           lastStopStatus = stopManager.update(fixedDt, physics, winkerState);
-          stopObjects.update(fixedDt);
+          stopObjects?.update(fixedDt);
         });
         alpha = res.alpha;
       }
@@ -980,11 +1183,55 @@ class SotetsuBusSimApp {
       winkerState.braking = activeBrake > 0.05 || Boolean(physics.parkingBrake) || winkerState.handbrake;
 
       const renderPose = simPaused ? physics : physics.getInterpolatedState(alpha);
-      world.update(elapsed, renderPose);
+      world?.update(elapsed, renderPose);
 
       const blinkOn = Math.floor(elapsed / 0.375) % 2 === 0;
-      winkerState.boardingActive = Boolean(!isPassingMode && lastStopStatus?.boardingActive);
+      winkerState.boardingActive = Boolean(!isPassingMode && !isDepotMode && lastStopStatus?.boardingActive);
       busModel.updateVisuals(renderPose, winkerState, blinkOn);
+      if (depotManager) {
+        depotManager.updateVisuals(renderPose, cameraCtrl.topDownActive, elapsed);
+        const sm = depotManager.getSweepMetrics();
+        if (elDepotSweepMetrics) {
+          elDepotSweepMetrics.textContent = sm?.active
+            ? `内輪差 ${Math.round(sm.innerWheelDiffM * 100)}cm / 尻振り ${Math.round(sm.tailSwingM * 100)}cm`
+            : '直進中（操舵で掃過帯表示）';
+        }
+        const dm = depotManager.lastMeasurement || depotManager.refreshMeasurement(physics);
+        if (dm) {
+          if (elDepotAdjCm) {
+            elDepotAdjCm.textContent = dm.adjacentBus.distanceCm >= 999 ? '10m+' : `${dm.adjacentBus.distanceCm} cm`;
+            elDepotAdjCm.className = `pm-value ${dm.adjacentBus.isCollision ? 'danger' : dm.adjacentBus.isDanger ? 'warn' : ''}`;
+          }
+          if (elDepotAdjSub) {
+            elDepotAdjSub.textContent = dm.adjacentBus.partLabel || '車体/ミラー';
+            elDepotAdjSub.className = `pm-sub ${dm.adjacentBus.isCollision ? 'danger' : dm.adjacentBus.isDanger ? 'warn' : ''}`;
+          }
+          if (elDepotBackCm) {
+            elDepotBackCm.textContent = dm.backFence.distanceCm >= 999 ? '10m+' : `${dm.backFence.distanceCm} cm`;
+            elDepotBackCm.className = `pm-value ${dm.backFence.isCollision ? 'danger' : dm.backFence.isDanger ? 'warn' : ''}`;
+          }
+          if (elDepotBackSub) {
+            elDepotBackSub.textContent = dm.backFence.targetLabel || '背面フェンス';
+            elDepotBackSub.className = `pm-sub ${dm.backFence.isCollision ? 'danger' : dm.backFence.isDanger ? 'warn' : ''}`;
+          }
+          if (elDepotObsCm) {
+            elDepotObsCm.textContent = dm.otherObstacle.distanceCm >= 999 ? '10m+' : `${dm.otherObstacle.distanceCm} cm`;
+            elDepotObsCm.className = `pm-value ${dm.otherObstacle.isCollision ? 'danger' : dm.otherObstacle.isDanger ? 'warn' : ''}`;
+          }
+          if (elDepotObsSub) {
+            elDepotObsSub.textContent = dm.otherObstacle.targetLabel || '庁舎/駐車場/洗車機';
+          }
+          if (elDepotTargetLbl) {
+            elDepotTargetLbl.textContent = `${depotManager.layout?.targetStallId || '--'} / ${depotManager.reversalCount}回`;
+          }
+          if (elDepotStatusSub) {
+            const ang = depotManager.lastCompletion?.angleErrDeg;
+            elDepotStatusSub.textContent = Number.isFinite(ang) && ang < 90
+              ? `角度差 ${ang.toFixed(1)}° / 接触 ${depotManager.contactCount}回`
+              : `接触 ${depotManager.contactCount}回 / ${depotManager.elapsedSec.toFixed(0)}秒`;
+          }
+        }
+      }
       if (passingManager) {
         passingManager.updateVisuals(renderPose, blinkOn, cameraCtrl.topDownActive);
         const sm = passingManager.getSweepMetrics();
@@ -1061,31 +1308,52 @@ class SotetsuBusSimApp {
       }
       cameraCtrl.update(renderPose, frameDt > 0 ? frameDt : FIXED_DT);
 
-      const prox = clearanceTracker.update(
-        simPaused ? 0 : (frameDt > 0 ? frameDt : FIXED_DT),
-        physics,
-        passingManager?.lastMeasurement || null
-      );
-      if (elProximityAlert) {
-        if (prox.showAlert) {
-          elProximityAlert.classList.remove('hidden');
-          elProximityAlert.classList.toggle('danger', prox.isDanger);
-          if (elProximityCm) {
-            elProximityCm.textContent = `最接近：あと ${prox.distanceCm} cm`;
+      if (isDepotMode && depotManager) {
+        const near = depotManager.lastMeasurement?.nearestAny;
+        const showAlert = Boolean(near && near.distanceCm <= 100);
+        const isDanger = Boolean(near && near.distanceCm < 30);
+        if (elProximityAlert) {
+          if (showAlert) {
+            elProximityAlert.classList.remove('hidden');
+            elProximityAlert.classList.toggle('danger', isDanger);
+            if (elProximityCm) elProximityCm.textContent = `最接近：あと ${near.distanceCm} cm`;
+            if (elProximityDetail) elProximityDetail.textContent = `${near.targetLabel}（${near.busPartLabel}）`;
+          } else {
+            elProximityAlert.classList.add('hidden');
+            elProximityAlert.classList.remove('danger');
           }
-          if (elProximityDetail) {
-            elProximityDetail.textContent = `${prox.targetLabel}（${prox.busPartLabel}）`;
-          }
-        } else {
-          elProximityAlert.classList.add('hidden');
-          elProximityAlert.classList.remove('danger');
         }
-      }
-      if (prox.shouldBeep && !simPaused) {
-        this.audio.playProximityBeep(prox.distanceCm);
-      }
-      if (prox.narrowJustCompleted && !clearanceTracker.resultShown) {
-        showClearanceResultModal();
+        if (isDanger && !simPaused && depotBeepCooldown <= 0) {
+          this.audio.playProximityBeep(near.distanceCm);
+          depotBeepCooldown = 0.45;
+        }
+      } else {
+        const prox = clearanceTracker.update(
+          simPaused ? 0 : (frameDt > 0 ? frameDt : FIXED_DT),
+          physics,
+          passingManager?.lastMeasurement || null
+        );
+        if (elProximityAlert) {
+          if (prox.showAlert) {
+            elProximityAlert.classList.remove('hidden');
+            elProximityAlert.classList.toggle('danger', prox.isDanger);
+            if (elProximityCm) {
+              elProximityCm.textContent = `最接近：あと ${prox.distanceCm} cm`;
+            }
+            if (elProximityDetail) {
+              elProximityDetail.textContent = `${prox.targetLabel}（${prox.busPartLabel}）`;
+            }
+          } else {
+            elProximityAlert.classList.add('hidden');
+            elProximityAlert.classList.remove('danger');
+          }
+        }
+        if (prox.shouldBeep && !simPaused) {
+          this.audio.playProximityBeep(prox.distanceCm);
+        }
+        if (prox.narrowJustCompleted && !clearanceTracker.resultShown) {
+          showClearanceResultModal();
+        }
       }
 
       if (frameDt > 0) {
@@ -1099,13 +1367,25 @@ class SotetsuBusSimApp {
         });
       }
 
+      const depotHudState = depotManager
+        ? {
+            targetStall: depotManager.layout?.targetStall,
+            completed: depotManager.completed,
+            matchedStallId: depotManager.lastCompletion?.matchedStall?.id || depotManager.layout?.targetStallId,
+            inAnyEmptyStall: Boolean(depotManager.lastCompletion?.inAnyEmptyStall),
+            reversalCount: depotManager.reversalCount,
+            minimap: depotManager.getMinimapData(),
+          }
+        : null;
+
       this.hud.update(
         physics,
         lastStopStatus,
         winkerState,
         routeLoader,
         destOptions[destIndex],
-        CAMERA_LABELS[cameraCtrl.getActiveModeKey()] || cameraCtrl.mode
+        CAMERA_LABELS[cameraCtrl.getActiveModeKey()] || cameraCtrl.mode,
+        depotHudState
       );
 
       const showHudMirrors = cameraCtrl.isHudMirrorsVisible();
@@ -1142,7 +1422,7 @@ class SotetsuBusSimApp {
       this.rafId = requestAnimationFrame(tick);
     };
 
-    this.session = { renderer, cameraCtrl, passingManager, passingAbort, onResize };
+    this.session = { renderer, cameraCtrl, passingManager, depotManager, passingAbort, onResize };
     this.rafId = requestAnimationFrame(tick);
   }
 
@@ -1155,12 +1435,16 @@ class SotetsuBusSimApp {
       window.removeEventListener('resize', this.session.onResize);
       this.session.passingAbort?.abort();
       this.session.passingManager?.dispose();
+      this.session.depotManager?.dispose();
       this.session.cameraCtrl.dispose();
       this.session.renderer.dispose();
       this.session = null;
     }
     document.getElementById('passing-measure-hud')?.classList.add('hidden');
     document.getElementById('passing-panel')?.classList.add('hidden');
+    document.getElementById('depot-measure-hud')?.classList.add('hidden');
+    document.getElementById('depot-panel')?.classList.add('hidden');
+    document.getElementById('depot-result-modal')?.classList.add('hidden');
     document.getElementById('hud-mirror-left')?.classList.add('hidden');
     document.getElementById('hud-mirror-right')?.classList.add('hidden');
     document.getElementById('hud-proximity-alert')?.classList.add('hidden');

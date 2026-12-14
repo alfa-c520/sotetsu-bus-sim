@@ -139,7 +139,7 @@ export class HUDController {
     }
   }
 
-  update(physics, stopStatus, winkerState, routeLoader, destInfo, camLabel) {
+  update(physics, stopStatus, winkerState, routeLoader, destInfo, camLabel, depotState = null) {
     if (this.elSpeed) this.elSpeed.textContent = String(Math.round(Math.abs(physics.speedKmh)));
     if (this.elGear) this.elGear.textContent = physics.reverseMode ? 'R' : `D${physics.gear}`;
     if (this.elAir) this.elAir.textContent = `${Math.round(physics.airPressureKpa)} kPa`;
@@ -148,7 +148,7 @@ export class HUDController {
       this.elGrade.textContent = `勾配 ${Number(pct) > 0 ? '+' : ''}${pct}%`;
     }
     if (this.elRouteBadge && destInfo?.routeNo) {
-      this.elRouteBadge.textContent = destInfo.routeNo;
+      this.elRouteBadge.textContent = routeLoader?.isDepotYard ? '横浜車庫' : destInfo.routeNo;
     }
     if (this.elRoadName) {
       this.elRoadName.textContent = `${physics.roadSample?.roadName || '相鉄バス'} | ${camLabel} | 幕:${formatDestDisplayText(destInfo)}`;
@@ -172,7 +172,44 @@ export class HUDController {
       this.elSafeScore.classList.toggle('danger', (stopStatus.redLightViolations || 0) > 0);
     }
 
-    if (stopStatus?.disabled) {
+    if (routeLoader?.isDepotYard && depotState) {
+      const ts = depotState.targetStall;
+      if (this.elNextStop) {
+        this.elNextStop.textContent = ts
+          ? `横浜営業所 車庫入れ｜指定枠 ${ts.id}（${ts.areaLabel}）`
+          : '横浜営業所 車庫入れ検証';
+      }
+      if (this.elStopDist) {
+        this.elStopDist.textContent = depotState.completed ? '完了' : `切り返し ${depotState.reversalCount || 0}回`;
+        this.elStopDist.style.display = '';
+      }
+      if (this.elPassengers) this.elPassengers.style.display = 'none';
+      if (this.elStopReq) {
+        this.elStopReq.classList.remove('active');
+        this.elStopReq.style.display = 'none';
+      }
+      if (this.elBoardingLamp) {
+        this.elBoardingLamp.classList.remove('active');
+        this.elBoardingLamp.style.display = 'none';
+      }
+      if (this.elKneelingLamp) this.elKneelingLamp.classList.add('hidden');
+      if (this.elBoardingInfo) this.elBoardingInfo.classList.add('hidden');
+      if (this.elProgressFill) {
+        this.elProgressFill.style.width = depotState.inAnyEmptyStall ? '100%' : '35%';
+      }
+      if (this.elGuidance) {
+        if (depotState.completed) {
+          this.elGuidance.textContent = `✅ 車庫入れ完了（${depotState.matchedStallId}）！リザルトを確認してください`;
+          this.elGuidance.className = 'hud-guidance';
+        } else if (depotState.inAnyEmptyStall) {
+          this.elGuidance.textContent = '🟢 枠内収まりOK（誤差±3°以内）｜駐車ブレーキ[P]または完全停止で完了';
+          this.elGuidance.className = 'hud-guidance';
+        } else {
+          this.elGuidance.textContent = `指定枠 ${ts?.id || '--'}（緑発光枠）へバック入庫｜Rギア[V]・真上俯瞰[T]・駐車[P]`;
+          this.elGuidance.className = 'hud-guidance';
+        }
+      }
+    } else if (stopStatus?.disabled) {
       if (this.elNextStop) {
         this.elNextStop.textContent =
           routeLoader.direction === 'inbound'
@@ -350,10 +387,69 @@ export class HUDController {
     setActive('btn-sw-parking', physics.parkingBrake);
     setActive('btn-sw-reverse', physics.reverseMode);
 
-    this._drawMinimap(routeLoader, physics, stopStatus?.targetStop);
+    this._drawMinimap(routeLoader, physics, stopStatus?.targetStop, depotState);
   }
 
-  _drawMinimap(routeLoader, physics, targetStop) {
+  _drawDepotMinimap(ctx, w, h, physics, depotState) {
+    const mm = depotState.minimap;
+    const yb = mm.meta.yardBounds;
+    const minX = yb.minX - 4;
+    const maxX = Math.max(yb.maxX + 16, 86);
+    const minZ = yb.minZ - 4;
+    const maxZ = yb.maxZ + 4;
+    const span = Math.max(maxX - minX, maxZ - minZ);
+    const pad = 10;
+    const scale = (Math.min(w, h) - pad * 2) / span;
+    const ox = (w - (maxX - minX) * scale) * 0.5 - minX * scale;
+    const oz = (h - (maxZ - minZ) * scale) * 0.5 - minZ * scale;
+
+    ctx.fillStyle = '#293038';
+    ctx.fillRect(yb.minX * scale + ox, yb.minZ * scale + oz, (yb.maxX - yb.minX) * scale, (yb.maxZ - yb.minZ) * scale);
+
+    for (const obs of mm.obstacles || []) {
+      if (obs.kind === 'fence') continue;
+      ctx.fillStyle = obs.kind === 'back_fence' ? '#f97316' : obs.kind === 'building' ? '#cbd5e1' : '#64748b';
+      ctx.fillRect(
+        (obs.cx - obs.width * 0.5) * scale + ox,
+        (obs.cz - obs.depth * 0.5) * scale + oz,
+        Math.max(2, obs.width * scale),
+        Math.max(2, obs.depth * scale)
+      );
+    }
+
+    const emptySet = new Set(mm.emptyStallIds || []);
+    for (const st of mm.stalls || []) {
+      const isTarget = st.id === mm.targetStallId;
+      const isEmpty = emptySet.has(st.id);
+      ctx.fillStyle = isTarget ? '#22c55e' : isEmpty ? '#38bdf8' : 'rgba(248, 250, 252, 0.5)';
+      ctx.beginPath();
+      const cs = st.corners;
+      for (let i = 0; i < cs.length; i++) {
+        const px = cs[i].x * scale + ox;
+        const py = cs[i].z * scale + oz;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const bx = physics.x * scale + ox;
+    const bz = physics.z * scale + oz;
+    ctx.save();
+    ctx.translate(bx, bz);
+    ctx.rotate(-physics.heading);
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(-4.2, -4.5);
+    ctx.lineTo(4.2, -4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawMinimap(routeLoader, physics, targetStop, depotState = null) {
     const ctx = this.minimapCtx;
     if (!ctx || !this.elMinimap) return;
     const w = this.elMinimap.width;
@@ -362,6 +458,11 @@ export class HUDController {
 
     ctx.fillStyle = 'rgba(10, 20, 18, 0.82)';
     ctx.fillRect(0, 0, w, h);
+
+    if (routeLoader?.isDepotYard && depotState?.minimap) {
+      this._drawDepotMinimap(ctx, w, h, physics, depotState);
+      return;
+    }
 
     const pts = routeLoader.waypoints;
     if (pts.length < 2) return;

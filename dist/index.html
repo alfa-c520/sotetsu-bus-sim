@@ -8,8 +8,8 @@
     <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <title>相鉄バス 3Dシミュレーター</title>
-    <script type="module" crossorigin src="./assets/index-FdRV6hjc.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-ClRK1QvW.css">
+    <script type="module" crossorigin src="./assets/index-B8upaV1X.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B-mlvhcr.css">
   </head>
   <body>
     <canvas id="sim-canvas"></canvas>
@@ -70,6 +70,10 @@
           <button type="button" id="btn-start-passing-mode" class="btn-passing-mode">
             <strong>【検証】狭隘区間 離合テスト（市沢町〜環2市沢下町）</strong>
             <span>市沢小学校入口交差点〜環2市沢下町｜15cm縁石＆可変幅員(最狭6.1m)・真上俯瞰[T]・cm距離レーザー計測</span>
+          </button>
+          <button type="button" id="btn-start-depot-mode" class="btn-depot-mode">
+            <strong>【検証】横浜営業所 車庫入れ（ランダム歯抜け）</strong>
+            <span>相鉄バス横浜営業所(峰沢町112-1)｜A〜Cメイン車庫＆第2駐車場(背面フェンス有) ランダム空き枠入庫＆cmクリアランス・尻振り計測</span>
           </button>
         </section>
 
@@ -160,6 +164,28 @@
               <small id="pass-ai-status" class="pm-sub">モード: 理論限界</small>
             </div>
           </div>
+          <div id="depot-measure-hud" class="passing-measure-hud hidden">
+            <div class="pm-item">
+              <span class="pm-label">① 左右隣接バス最短</span>
+              <strong id="depot-adj-cm" class="pm-value">-- cm</strong>
+              <small id="depot-adj-sub" class="pm-sub">車体/ミラー</small>
+            </div>
+            <div class="pm-item">
+              <span class="pm-label">② 後端〜背面フェンス</span>
+              <strong id="depot-back-cm" class="pm-value">-- cm</strong>
+              <small id="depot-back-sub" class="pm-sub">第2駐車場/外周壁</small>
+            </div>
+            <div class="pm-item">
+              <span class="pm-label">③ 建屋・施設最短</span>
+              <strong id="depot-obs-cm" class="pm-value">-- cm</strong>
+              <small id="depot-obs-sub" class="pm-sub">庁舎/駐車場/洗車機</small>
+            </div>
+            <div class="pm-item pm-meta">
+              <span class="pm-label">指定枠 / 切り返し</span>
+              <strong id="depot-target-label" class="pm-value-sm">--</strong>
+              <small id="depot-status-sub" class="pm-sub">角度差 --°</small>
+            </div>
+          </div>
         </div>
 
         <div id="hud-eval-popup" class="hud-eval-popup hidden"></div>
@@ -236,6 +262,35 @@
                 </div>
               </div>
             </div>
+          </div>
+          <div id="depot-panel" class="passing-panel depot-panel hidden">
+            <div class="pp-header">
+              <span>横浜営業所 車庫入れパネル</span>
+              <div class="pp-head-actions">
+                <button type="button" tabindex="-1" id="btn-depot-pause" class="pp-btn pp-pause-btn">⏸ 一時停止</button>
+                <button type="button" tabindex="-1" id="btn-depot-reset" class="pp-reset-btn">↺ やり直し</button>
+              </div>
+            </div>
+            <button type="button" tabindex="-1" id="btn-depot-reroll" class="btn-depot-reroll">🎲 枠を再抽選（ランダム配置し直し）</button>
+            <div class="depot-area-grid" aria-label="指定エリア選択">
+              <button type="button" tabindex="-1" class="depot-area-btn active" data-depot-area="all">全エリアランダム</button>
+              <button type="button" tabindex="-1" class="depot-area-btn" data-depot-area="main">メイン車庫のみ</button>
+              <button type="button" tabindex="-1" class="depot-area-btn" data-depot-area="lot2">第2駐車場のみ</button>
+            </div>
+            <div class="pp-row">
+              <button type="button" tabindex="-1" id="btn-depot-topdown" class="pp-btn active">真上俯瞰 [T]</button>
+              <button type="button" tabindex="-1" id="btn-depot-zoom-in" class="pp-btn pp-sm">＋</button>
+              <button type="button" tabindex="-1" id="btn-depot-zoom-out" class="pp-btn pp-sm">－</button>
+              <button type="button" tabindex="-1" id="btn-depot-follow" class="pp-btn active">追従</button>
+              <button type="button" tabindex="-1" id="btn-depot-overlay" class="pp-btn active">ガイド</button>
+            </div>
+            <div class="pp-sweep-grid">
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-depot-sweep-toggle="innerWheelDiff">内輪差(黄)</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-depot-sweep-toggle="frontOverhang">前外角(薄黄)</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-depot-sweep-toggle="tailSwing">尻振り(赤)</button>
+              <button type="button" tabindex="-1" class="pp-sweep-btn active" data-depot-sweep-toggle="trail">走行軌跡</button>
+            </div>
+            <div id="depot-sweep-metrics" class="pp-sweep-metrics">内輪差 --cm / 尻振り --cm</div>
           </div>
         </div>
       </div>
@@ -360,6 +415,21 @@
         <div id="clearance-result-body"></div>
         <div class="cr-actions">
           <button type="button" id="btn-clearance-retry" class="btn-primary">↺ リセットして再挑戦</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 横浜営業所 車庫入れ完了リザルト -->
+    <div id="depot-result-modal" class="modal-backdrop hidden">
+      <div class="modal-card depot-result-card">
+        <div class="modal-header">
+          <h2>横浜営業所 車庫入れ完了リザルト</h2>
+          <button type="button" id="btn-depot-result-close" class="btn-secondary">閉じる</button>
+        </div>
+        <div id="depot-result-body"></div>
+        <div class="cr-actions">
+          <button type="button" id="btn-depot-result-retry" class="btn-secondary">↺ 同じ配置で再挑戦</button>
+          <button type="button" id="btn-depot-result-reroll" class="btn-primary">🎲 次の枠を再抽選</button>
         </div>
       </div>
     </div>

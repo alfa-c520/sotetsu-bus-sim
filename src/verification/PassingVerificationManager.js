@@ -160,6 +160,23 @@ function pointInConvexPoly2D(px, pz, poly) {
   return true;
 }
 
+function segmentIntersection2D(a0, a1, b0, b1) {
+  const dax = a1.x - a0.x;
+  const daz = a1.z - a0.z;
+  const dbx = b1.x - b0.x;
+  const dbz = b1.z - b0.z;
+  const denom = dax * dbz - daz * dbx;
+  if (Math.abs(denom) < 1e-9) return null;
+  const dx = b0.x - a0.x;
+  const dz = b0.z - a0.z;
+  const t = (dx * dbz - dz * dbx) / denom;
+  const u = (dx * daz - dz * dax) / denom;
+  if (t >= -1e-7 && t <= 1 + 1e-7 && u >= -1e-7 && u <= 1 + 1e-7) {
+    return { x: a0.x + t * dax, z: a0.z + t * daz };
+  }
+  return null;
+}
+
 export function closestDistBetweenConvexPolygons2D(polyA, polyB) {
   for (const pt of polyA) {
     if (pointInConvexPoly2D(pt.x, pt.z, polyB)) {
@@ -169,6 +186,16 @@ export function closestDistBetweenConvexPolygons2D(polyA, polyB) {
   for (const pt of polyB) {
     if (pointInConvexPoly2D(pt.x, pt.z, polyA)) {
       return { dist: 0, ptA: pt, ptB: pt };
+    }
+  }
+  for (let i = 0; i < polyA.length; i++) {
+    const a0 = polyA[i];
+    const a1 = polyA[(i + 1) % polyA.length];
+    for (let j = 0; j < polyB.length; j++) {
+      const hit = segmentIntersection2D(a0, a1, polyB[j], polyB[(j + 1) % polyB.length]);
+      if (hit) {
+        return { dist: 0, ptA: hit, ptB: hit };
+      }
     }
   }
 
