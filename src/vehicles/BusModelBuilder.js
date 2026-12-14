@@ -11,17 +11,15 @@ import {
 } from './BusTextures.js';
 
 /**
- * 中扉（外吊り平行スライドドア）の開度 [0..1] に応じた2段階オフセットを算出する。
- * 1) 0.00〜0.20: 車体側面から外側(+X)へ 0.06m 張り出し（車体平行のまま回転なし）
- * 2) 0.20〜1.00: 平行なまま車両後方(-Z)へ 0.95m スライド
+ * 中扉（戸袋引き込み式・前方スライド内引戸）の開度 [0..1] に応じたオフセットを算出する。
+ * 1) 奥行き（X）: 車体外板より -0.05m 内側（一段へこんだ戸袋位置）を維持（外側張り出しなし）
+ * 2) スライド（Z）: 車両前方（+Z / 側面LED方向幕の裏側方向）へ 0.95m 平行スライド
  */
 export function computeMidDoorSlideOffset(openRatio) {
   const r = Math.max(0, Math.min(1, Number.isFinite(openRatio) ? openRatio : 0));
-  const popPhase = Math.min(1, r / 0.2);
-  const slidePhase = r > 0.2 ? (r - 0.2) / 0.8 : 0;
   return {
-    offsetX: popPhase * 0.06,
-    offsetZ: slidePhase === 0 ? 0 : -slidePhase * 0.95,
+    offsetX: -0.05,
+    offsetZ: r === 0 ? 0 : r * 0.95,
   };
 }
 
@@ -230,8 +228,8 @@ export function buildBusModel(spec) {
   frontDoorGroup.position.set(halfW - 0.02, floorY, frontDoorZ);
   frontDoorGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.05, 1.08), doorMat));
   const midDoorGroup = new THREE.Group();
-  midDoorGroup.position.set(halfW - 0.02, floorY, midDoorZ);
-  midDoorGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 1.38), doorMat));
+  midDoorGroup.position.set(halfW - 0.05, floorY, midDoorZ);
+  midDoorGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.05, 1.38), doorMat));
   fallbackExteriorGroup.add(frontDoorGroup, midDoorGroup);
 
   // === D) リア尾灯・ブレーキ・バック灯・ウインカー・乗降中表示灯 ===
@@ -359,35 +357,45 @@ export function buildBusModel(spec) {
   frontDoorOpening.position.set(halfW + 0.014, floorY + 1.0, frontDoorZ);
   frontDoorOpening.visible = false;
 
-  const midDoorOpening = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.98), doorOpeningMat);
+  const glbMidDoorZ = bodyCenterZ - 0.750 * sRatio;
+  const midDoorOpeningMat = new THREE.MeshBasicMaterial({
+    color: 0x0b1318,
+    transparent: true,
+    opacity: 0.90,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const midDoorOpening = new THREE.Mesh(new THREE.PlaneGeometry(1.12 * sRatio, 1.94 * sRatio), midDoorOpeningMat);
   midDoorOpening.rotation.y = Math.PI / 2;
-  midDoorOpening.position.set(halfW + 0.014, floorY + 1.0, midDoorZ);
+  midDoorOpening.position.set(halfW - 0.095, 1.267 * sRatio, glbMidDoorZ);
   midDoorOpening.visible = false;
 
-  // GLB/フォールバック両対応 外吊り平行スライド式 中扉リーフ（+0.06m張り出し後、後方-Zへ0.95mスライド）
+  // GLB/フォールバック両対応 戸袋引き込み式・前方スライド内引戸（外板より -0.05m 内側を保ち前方 +Z へ 0.95m スライド）
   const midSlideDoorGroup = new THREE.Group();
-  midSlideDoorGroup.position.set(halfW + 0.016, 0, midDoorZ);
+  midSlideDoorGroup.position.set(halfW - 0.05, 0, glbMidDoorZ);
+  midSlideDoorGroup.userData.glbMidDoorZ = glbMidDoorZ;
   midSlideDoorGroup.visible = false;
+  const slideBaseY = 0.29 * sRatio;
   const slideLowerMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.045, 0.72, 1.12),
+    new THREE.BoxGeometry(0.036, 0.72 * sRatio, 1.12 * sRatio),
     new THREE.MeshLambertMaterial({ color: '#e2e8f0' })
   );
-  slideLowerMesh.position.set(0, floorY + 0.36, 0);
+  slideLowerMesh.position.set(0, slideBaseY + 0.36 * sRatio, 0);
   const slideOrangeBand = new THREE.Mesh(
-    new THREE.BoxGeometry(0.048, 0.30, 1.12),
+    new THREE.BoxGeometry(0.038, 0.30 * sRatio, 1.12 * sRatio),
     new THREE.MeshLambertMaterial({ color: '#ea580c' })
   );
-  slideOrangeBand.position.set(0, floorY + 0.42, 0);
+  slideOrangeBand.position.set(0, slideBaseY + 0.42 * sRatio, 0);
   const slideUpperFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(0.045, 1.24, 1.12),
+    new THREE.BoxGeometry(0.036, 1.22 * sRatio, 1.12 * sRatio),
     new THREE.MeshLambertMaterial({ color: '#1e293b' })
   );
-  slideUpperFrame.position.set(0, floorY + 1.34, 0);
+  slideUpperFrame.position.set(0, slideBaseY + 1.33 * sRatio, 0);
   const slideWindowGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(0.050, 1.02, 0.94),
+    new THREE.BoxGeometry(0.040, 1.00 * sRatio, 0.94 * sRatio),
     new THREE.MeshLambertMaterial({ color: '#0f172a' })
   );
-  slideWindowGlass.position.set(0, floorY + 1.36, 0);
+  slideWindowGlass.position.set(0, slideBaseY + 1.35 * sRatio, 0);
   midSlideDoorGroup.add(slideLowerMesh, slideOrangeBand, slideUpperFrame, slideWindowGlass);
 
   const stepGlowMat = new THREE.MeshBasicMaterial({
@@ -633,22 +641,27 @@ export function buildBusModel(spec) {
       const frontOpenRatio = Math.max(0, Math.min(1, physics.frontDoorOpen ?? 0));
       const midOpenRatio = Math.max(0, Math.min(1, physics.midDoorOpen ?? 0));
       const midOffset = computeMidDoorSlideOffset(midOpenRatio);
+      const activeMidDoorZ = glbLoaded ? glbMidDoorZ : midDoorZ;
       frontDoorGroup.position.x = halfW - 0.02 + physics.frontDoorOpen * 0.16;
       frontDoorGroup.position.z = frontDoorZ + physics.frontDoorOpen * 0.72;
-      midDoorGroup.position.x = halfW - 0.02 + midOffset.offsetX;
+      midDoorGroup.position.x = halfW + midOffset.offsetX;
       midDoorGroup.position.z = midDoorZ + midOffset.offsetZ;
       midDoorGroup.rotation.y = 0;
 
       midSlideDoorGroup.visible = midOpenRatio > 0.02;
-      midSlideDoorGroup.position.x = halfW + 0.016 + midOffset.offsetX;
-      midSlideDoorGroup.position.z = midDoorZ + midOffset.offsetZ;
+      midSlideDoorGroup.position.x = halfW + midOffset.offsetX;
+      midSlideDoorGroup.position.z = activeMidDoorZ + midOffset.offsetZ;
       midSlideDoorGroup.rotation.y = 0;
 
       frontDoorOpening.visible = frontOpenRatio > 0.05;
       frontDoorOpening.scale.x = Math.max(0.05, frontOpenRatio);
       frontStepGlow.visible = frontOpenRatio > 0.15;
-      midDoorOpening.visible = midOpenRatio > 0.05;
-      midDoorOpening.scale.x = Math.max(0.05, midOpenRatio);
+      midDoorOpening.position.x = glbLoaded ? halfW - 0.095 : halfW - 0.08;
+      midDoorOpening.position.y = glbLoaded ? 1.267 * sRatio : floorY + 1.0;
+      midDoorOpening.position.z = activeMidDoorZ;
+      midDoorOpening.visible = midOpenRatio > 0.02;
+      midDoorOpening.scale.x = 1;
+      midStepGlow.position.z = activeMidDoorZ;
       midStepGlow.visible = midOpenRatio > 0.15;
 
       const leftOn = (winkerState.left || winkerState.hazard) && blinkOn;
