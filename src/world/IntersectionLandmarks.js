@@ -84,6 +84,16 @@ export function buildIntersectionNameplateGroup(nameJa, nameEn = '') {
   frontFace.rotation.y = Math.PI;
   group.add(frontFace);
 
+  // 背面取付金具（信号アーム中心 z=0 から手前側 -0.18m へオフセットしたプレートを支持）
+  const bracketGeo = new THREE.BoxGeometry(0.10, 0.24, 0.16);
+  const bracketMat = new THREE.MeshLambertMaterial({ color: '#475569' });
+  for (const bx of [-0.52, 0.52]) {
+    const bracket = new THREE.Mesh(bracketGeo, bracketMat);
+    bracket.name = 'landmark_nameplate_bracket';
+    bracket.position.set(bx, 0.04, 0.10);
+    group.add(bracket);
+  }
+
   return { group, width, height, nameJa, nameEn };
 }
 
@@ -154,18 +164,19 @@ export function createOverheadSignTexture(signText, landmarkName = '') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 24px "Noto Sans JP", sans-serif';
-    ctx.fillText(`${landmarkName} 交差点 40m先`, 308, 192, 344);
+    ctx.fillText(`${landmarkName} 交差点 65m先`, 308, 192, 344);
   }
 
   return makeCanvasTexture(canvas);
 }
 
 /**
- * 交差点手前約40mに道路を跨ぐ門型/片持ちの青い方面案内標識ガントリーを構築する
+ * 停止線手前約65mに道路を跨ぐ門型/片持ちの青い方面案内標識ガントリーを構築する
+ * （看板下端 5.20m >= 信号灯器 4.60m とし、接近時の視線被りを防止）
  */
-export function buildOverheadSignGantry(routeLoader, signalS, signText, landmarkName = '') {
+export function buildOverheadSignGantry(routeLoader, stopLineS, signText, landmarkName = '') {
   const totalLen = routeLoader.totalLength || 0;
-  const targetS = Math.max(12, Math.min(totalLen > 12 ? totalLen - 4 : signalS, signalS - 40.0));
+  const targetS = Math.max(12, Math.min(totalLen > 12 ? totalLen - 4 : stopLineS, stopLineS - 65.0));
   const sp = routeLoader.sampleRoadAtS(targetS);
   const leftEdge = sp.leftRoadHalfWidth ?? sp.roadHalfWidth;
   const rightEdge = sp.roadHalfWidth;
@@ -178,30 +189,32 @@ export function buildOverheadSignGantry(routeLoader, signalS, signText, landmark
   group.rotation.y = sp.heading;
 
   const steelMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
-  const pillarGeo = new THREE.CylinderGeometry(0.14, 0.16, 6.4, 8);
+  const pillarGeo = new THREE.CylinderGeometry(0.14, 0.16, 7.2, 8);
 
   const leftPillar = new THREE.Mesh(pillarGeo, steelMat);
-  leftPillar.position.set(leftEdge + 0.75, 3.2, 0);
+  leftPillar.position.set(leftEdge + 0.75, 3.6, 0);
   const rightPillar = new THREE.Mesh(pillarGeo, steelMat);
-  rightPillar.position.set(-(rightEdge + 0.75), 3.2, 0);
+  rightPillar.position.set(-(rightEdge + 0.75), 3.6, 0);
   group.add(leftPillar, rightPillar);
 
   const beamTop = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.20, 0.20), steelMat);
-  beamTop.position.set(-centerLatOff, 6.12, 0);
+  beamTop.position.set(-centerLatOff, 6.50, 0);
   const beamBot = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.14, 0.16), steelMat);
-  beamBot.position.set(-centerLatOff, 5.45, 0);
+  beamBot.position.set(-centerLatOff, 5.65, 0);
   group.add(beamTop, beamBot);
 
-  // 進行左側車線上空へ青看板パネル配置（正面 -Z 向き）
+  // 進行左側車線上空へ青看板パネル配置（正面 -Z 向き、下端 5.20m）
   const boardW = 3.8;
   const boardH = 1.65;
+  const boardBottomY = 5.20;
+  const boardCenterY = boardBottomY + boardH * 0.5;
   const boardX = Math.max(0.8, leftEdge * 0.45);
   const boardBody = new THREE.Mesh(
     new THREE.BoxGeometry(boardW, boardH, 0.08),
     new THREE.MeshLambertMaterial({ color: '#003e7e' })
   );
   boardBody.name = 'landmark_overhead_board_body';
-  boardBody.position.set(boardX, 5.75, -0.08);
+  boardBody.position.set(boardX, boardCenterY, -0.08);
   group.add(boardBody);
 
   const signTex = createOverheadSignTexture(signText, landmarkName);
@@ -215,7 +228,7 @@ export function buildOverheadSignGantry(routeLoader, signalS, signText, landmark
     })
   );
   signFront.name = 'landmark_overhead_board_front';
-  signFront.position.set(boardX, 5.75, -0.125);
+  signFront.position.set(boardX, boardCenterY, -0.125);
   signFront.rotation.y = Math.PI;
   group.add(signFront);
 
@@ -228,6 +241,8 @@ export function buildOverheadSignGantry(routeLoader, signalS, signText, landmark
     landmarkName,
     boardWidth: boardW,
     boardHeight: boardH,
+    boardBottomY,
+    boardCenterY,
   };
 }
 

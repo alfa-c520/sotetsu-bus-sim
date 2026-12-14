@@ -28,11 +28,18 @@ export const MIRROR_RT_CONFIG = {
 // 運転席ビュー限定・大型HUDサイドミラーPiP用カメラ配置仕様
 export const HUD_MIRROR_CONFIG = {
   fov: 38,
+  leftFov: 46,
   mountHeightM: 1.72,
+  leftMountHeightM: 1.80,
   mountOffsetZFromFrontAxleM: -0.55,
+  leftMountForwardOfFrontZ: 0.70,
   sideOutM: 0.18,
+  leftSideOutM: 0.34,
   lookDownY: 0.12,
+  leftLookDownY: 0.35,
   lookBackZ: -1.6,
+  leftLookOutM: 1.30,
+  leftLookBackZ: -0.80,
 };
 
 export class CameraController {
@@ -80,7 +87,7 @@ export class CameraController {
 
     this.mirrorRigs = [
       this._createMirrorRig('right', HUD_MIRROR_CONFIG.fov, busModel.mirrors.rightMirror),
-      this._createMirrorRig('left', HUD_MIRROR_CONFIG.fov, busModel.mirrors.leftMirror),
+      this._createMirrorRig('left', HUD_MIRROR_CONFIG.leftFov, busModel.mirrors.leftMirror),
       this._createMirrorRig('under', 62, busModel.mirrors.underMirror),
     ];
     this._mirrorCycleIdx = 0;
@@ -138,6 +145,7 @@ export class CameraController {
 
     const camAspect = mirrorObj.aspect || MIRROR_RT_CONFIG.width / MIRROR_RT_CONFIG.height;
     const cam = new THREE.PerspectiveCamera(fov, camAspect, 0.15, this.mirrorFar);
+    cam.layers.enableAll();
     return { id, rt, cam, mirrorObj };
   }
 
@@ -371,10 +379,18 @@ export class CameraController {
       rig.cam.position.copy(pos);
       rig.cam.lookAt(look);
     } else if (rig.id === 'left') {
-      const pos = toWorld(halfW + sideOut, mountY, mountZ);
-      const look = toWorld(halfW + 0.42, HUD_MIRROR_CONFIG.lookDownY, HUD_MIRROR_CONFIG.lookBackZ);
-      rig.cam.position.copy(pos);
-      rig.cam.lookAt(look);
+      const leftPos = toWorld(
+        halfW + HUD_MIRROR_CONFIG.leftSideOutM,
+        HUD_MIRROR_CONFIG.leftMountHeightM,
+        frontZ + HUD_MIRROR_CONFIG.leftMountForwardOfFrontZ
+      );
+      const leftLook = toWorld(
+        halfW + HUD_MIRROR_CONFIG.leftLookOutM,
+        HUD_MIRROR_CONFIG.leftLookDownY,
+        HUD_MIRROR_CONFIG.leftLookBackZ
+      );
+      rig.cam.position.copy(leftPos);
+      rig.cam.lookAt(leftLook);
     } else {
       // 左アンダーミラー：左前バンパー下と左縁石を見下ろす
       const pos = toWorld(halfW + 0.18, dim.floorHeight + 2.08, frontZ + 0.54);

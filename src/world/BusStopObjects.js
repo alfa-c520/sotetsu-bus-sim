@@ -992,6 +992,10 @@ function createPassengerMesh(colorHex, variantIdx = 0) {
     g.add(shoulderBag);
   }
 
+  g.traverse((obj) => {
+    obj.layers.enable(0);
+    obj.frustumCulled = false;
+  });
   g.userData.colorHex = colorHex;
   g.userData.materials = [coatMat, skinMat, pantsMat, hairMat, bagMat];
   g.userData.limbs = { leftLeg, rightLeg, leftArm, rightArm };

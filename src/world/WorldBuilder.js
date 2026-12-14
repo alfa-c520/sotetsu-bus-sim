@@ -2053,7 +2053,7 @@ export class WorldBuilder {
       polygonOffsetUnits: -3,
     });
 
-    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 6.2, 8);
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.0, 8);
     const armGeo = new THREE.BoxGeometry(3.4, 0.14, 0.14);
     const housingGeo = new THREE.BoxGeometry(1.32, 0.46, 0.30);
     const lensGeo = new THREE.CircleGeometry(0.135, 16);
@@ -2127,25 +2127,26 @@ export class WorldBuilder {
       sg.rotation.y = sp.heading;
 
       const pole = new THREE.Mesh(poleGeo, poleMat);
-      pole.position.y = 3.1;
+      pole.position.y = 2.5;
       sg.add(pole);
 
       const arm = new THREE.Mesh(armGeo, poleMat);
       if (def.landmarkName) {
         arm.scale.x = 1.56;
-        arm.position.set(-2.55, 5.6, 0);
+        arm.position.set(-2.55, 4.48, 0);
       } else {
-        arm.position.set(-1.6, 5.6, 0);
+        arm.position.set(-1.6, 4.48, 0);
       }
       sg.add(arm);
 
       const housing = new THREE.Mesh(housingGeo, boxMat);
-      housing.position.set(-2.5, 5.55, 0);
+      housing.position.set(-2.5, 4.44, 0);
       sg.add(housing);
 
       if (def.landmarkName) {
         const plate = buildIntersectionNameplateGroup(def.landmarkName, def.landmarkNameEn);
-        plate.group.position.set(-4.18, 5.55, 0);
+        // 信号アーム中心(z=0)より進行方向手前側(-0.18m)へオフセットし貫通を防止
+        plate.group.position.set(-4.18, 4.44, -0.18);
         sg.add(plate.group);
         this.intersectionLandmarks.nameplates.push(plate);
       }
@@ -2153,7 +2154,7 @@ export class WorldBuilder {
       if (def.overheadSign) {
         const gantry = buildOverheadSignGantry(
           this.route,
-          def.signalS,
+          def.stopLineS,
           def.overheadSign,
           def.landmarkName || def.crossRoadName
         );
@@ -2202,15 +2203,15 @@ export class WorldBuilder {
       // 片面灯器（進行方向に対面する正面 -Z 側のみにレンズ配置、裏面は筐体ボディのみ）
       const gLens = new THREE.Mesh(lensGeo, greenMat);
       gLens.name = 'lens_green_front';
-      gLens.position.set(-2.12, 5.55, -0.16);
+      gLens.position.set(-2.12, 4.44, -0.16);
       gLens.rotation.y = Math.PI;
       const yLens = new THREE.Mesh(lensGeo, yellowMat);
       yLens.name = 'lens_yellow_front';
-      yLens.position.set(-2.50, 5.55, -0.16);
+      yLens.position.set(-2.50, 4.44, -0.16);
       yLens.rotation.y = Math.PI;
       const rLens = new THREE.Mesh(lensGeo, redMat);
       rLens.name = 'lens_red_front';
-      rLens.position.set(-2.88, 5.55, -0.16);
+      rLens.position.set(-2.88, 4.44, -0.16);
       rLens.rotation.y = Math.PI;
       sg.add(gLens, yLens, rLens);
 
@@ -2228,7 +2229,7 @@ export class WorldBuilder {
         });
         const mesh = new THREE.Mesh(glowPlaneGeo, glowMat);
         mesh.name = name;
-        mesh.position.set(xPos, 5.55, -0.175);
+        mesh.position.set(xPos, 4.44, -0.175);
         mesh.rotation.y = Math.PI;
         mesh.visible = false;
         return mesh;
