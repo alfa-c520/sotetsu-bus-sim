@@ -2,6 +2,7 @@ import { pointToSegmentClosest2D } from '../world/RouteLoader.js';
 import { localToWorldXZ } from './PassingVerificationManager.js';
 
 const DEFAULT_MAX_ALERT_CM = 100;
+export const CURB_ALERT_THRESHOLD_CM = 30;
 const DANGER_THRESHOLD_CM = 30;
 const CONTACT_THRESHOLD_M = 0.02;
 const RELEASE_THRESHOLD_M = 0.08;
@@ -138,6 +139,7 @@ export class ClearanceTracker {
     this.route = routeLoader;
     this.isPassingMode = Boolean(options.isPassingMode);
     this.alertMaxCm = options.alertMaxCm ?? DEFAULT_MAX_ALERT_CM;
+    this.curbAlertMaxCm = options.curbAlertMaxCm ?? CURB_ALERT_THRESHOLD_CM;
     this.dangerCm = options.dangerCm ?? DANGER_THRESHOLD_CM;
     this.reset();
   }
@@ -200,22 +202,34 @@ export class ClearanceTracker {
 
     if (passingMeasurement?.leftCurb && Number.isFinite(passingMeasurement.leftCurb.distanceM)) {
       candidates.push({
+        kind: 'curb',
+        alertMaxCm: this.curbAlertMaxCm,
         distanceM: passingMeasurement.leftCurb.distanceM,
         targetLabel: '左歩道縁石',
         busPartLabel: passingMeasurement.leftCurb.closestKind === 'tire' ? '左タイヤ' : '左車体',
       });
     } else if (Number.isFinite(curbs.left.distanceM)) {
-      candidates.push(curbs.left);
+      candidates.push({
+        kind: 'curb',
+        alertMaxCm: this.curbAlertMaxCm,
+        ...curbs.left,
+      });
     }
 
     if (Number.isFinite(curbs.right.distanceM)) {
-      candidates.push(curbs.right);
+      candidates.push({
+        kind: 'curb',
+        alertMaxCm: this.curbAlertMaxCm,
+        ...curbs.right,
+      });
     }
 
     // 2) 電柱・標識・カーブミラー
     const obs = passingMeasurement?.obstacle;
     if (obs && obs.enabled !== false && Number.isFinite(obs.distanceM)) {
       candidates.push({
+        kind: 'obstacle',
+        alertMaxCm: this.alertMaxCm,
         distanceM: obs.distanceM,
         targetLabel: obs.obstacleLabel || '電柱/障害物',
         busPartLabel: formatObstacleVehiclePart(obs.vehiclePart),
@@ -226,6 +240,8 @@ export class ClearanceTracker {
     const onc = passingMeasurement?.oncoming;
     if (onc && Number.isFinite(onc.distanceM)) {
       candidates.push({
+        kind: 'oncoming',
+        alertMaxCm: this.alertMaxCm,
         distanceM: onc.distanceM,
         targetLabel: '対向バス',
         busPartLabel: onc.closestKind === 'mirror' ? '右ミラー先端' : '車体右側面',
@@ -233,18 +249,30 @@ export class ClearanceTracker {
     }
 
     let best = null;
+    let alertBest = null;
     for (const c of candidates) {
       if (!best || c.distanceM < best.distanceM) {
         best = c;
+      }
+      const cCm = Math.max(0, Math.round(c.distanceM * 100));
+      if (cCm <= c.alertMaxCm && (!alertBest || c.distanceM < alertBest.distanceM)) {
+        alertBest = c;
       }
     }
 
     const minDistM = best ? best.distanceM : Infinity;
     const distanceCm = Number.isFinite(minDistM) ? Math.max(0, Math.round(minDistM * 100)) : 999;
-    const showAlert = Number.isFinite(minDistM) && distanceCm <= this.alertMaxCm;
-    const isDanger = Number.isFinite(minDistM) && distanceCm < this.dangerCm;
-    const targetLabel = best?.targetLabel || '';
-    const busPartLabel = best?.busPartLabel || '';
+
+    const showAlert = Boolean(alertBest);
+    const outDistM = alertBest ? alertBest.distanceM : minDistM;
+    const outDistCm = alertBest ? Math.max(0, Math.round(alertBest.distanceM * 100)) : distanceCm;
+    const isDanger = alertBest
+      ? alertBest.kind === 'curb'
+        ? outDistCm <= this.curbAlertMaxCm
+        : outDistCm < this.dangerCm
+      : false;
+    const targetLabel = (alertBest || best)?.targetLabel || '';
+    const busPartLabel = (alertBest || best)?.busPartLabel || '';
 
     // 走行開始後の最小クリアランス記録
     if (this.hasMoved && Number.isFinite(minDistM) && distanceCm < this.minClearanceCm) {
@@ -278,11 +306,11 @@ export class ClearanceTracker {
       this._clearHoldSec = 0;
     }
 
-    // 30cm未満かつ移動中は警告ビープ発火
+    // 30cm以下(縁石)/30cm未満(障害物等)かつ移動中は警告ビープ発火
     let shouldBeep = false;
     if (isDanger && Math.abs(physics.speedKmh || 0) > 0.3 && this._beepCooldown <= 0) {
       shouldBeep = true;
-      this._beepCooldown = distanceCm < 15 ? 0.22 : 0.36;
+      this._beepCooldown = outDistCm < 15 ? 0.22 : 0.36;
     }
 
     // 狭隘路区間通過完了判定
@@ -306,8 +334,8 @@ export class ClearanceTracker {
     }
 
     this.lastState = {
-      distanceM: minDistM,
-      distanceCm,
+      distanceM: outDistM,
+      distanceCm: outDistCm,
       showAlert,
       isDanger,
       shouldBeep,

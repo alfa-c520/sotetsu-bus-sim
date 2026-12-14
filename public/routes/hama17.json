@@ -201,14 +201,14 @@
       "id": "hama17_11_imaicho_in",
       "name": "今井町［横浜新道］",
       "reading": "いまいちょう",
-      "lat": 35.443195,
-      "lon": 139.561214,
-      "x": -5420.56,
-      "y": 4.028,
-      "z": 2521.98,
-      "s": 8460.62,
-      "waypointIndex": 2421,
-      "heading": -0.609,
+      "lat": 35.445996,
+      "lon": 139.565458,
+      "x": -5035.72,
+      "y": 4,
+      "z": 2210.14,
+      "s": 7961.31,
+      "waypointIndex": 2278,
+      "heading": -0.6774,
       "roadWidth": 12.3,
       "isBusBay": true,
       "matchedOsm": true
@@ -309,11 +309,11 @@
       "stopIndex": 10,
       "stopId": "hama17_11_imaicho_in",
       "stopName": "今井町［横浜新道］",
-      "centerS": 8460.62,
-      "entryStartS": 8438.12,
-      "pocketStartS": 8453.12,
-      "pocketEndS": 8468.12,
-      "exitEndS": 8483.12,
+      "centerS": 7961.31,
+      "entryStartS": 7938.81,
+      "pocketStartS": 7953.81,
+      "pocketEndS": 7968.81,
+      "exitEndS": 7983.81,
       "widthM": 3.5,
       "totalLengthM": 45,
       "taperM": 15,
@@ -40915,7 +40915,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 0.338
     },
     {
       "x": -5024.86,
@@ -40934,7 +40935,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 1.157
     },
     {
       "x": -5027.02,
@@ -40953,7 +40955,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 1.974
     },
     {
       "x": -5029.18,
@@ -40972,7 +40975,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 2.793
     },
     {
       "x": -5031.35,
@@ -40991,7 +40995,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 3.5
     },
     {
       "x": -5033.53,
@@ -41010,7 +41015,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 3.5
     },
     {
       "x": -5035.72,
@@ -41029,7 +41035,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 3.5
     },
     {
       "x": -5037.93,
@@ -41048,7 +41055,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 3.5
     },
     {
       "x": -5040.15,
@@ -41067,7 +41075,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 3.5
     },
     {
       "x": -5042.39,
@@ -41086,7 +41095,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 2.793
     },
     {
       "x": -5044.65,
@@ -41105,7 +41115,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 1.974
     },
     {
       "x": -5046.92,
@@ -41124,7 +41135,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 1.157
     },
     {
       "x": -5049.21,
@@ -41143,7 +41155,8 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound"
+      "carriageway": "inbound",
+      "busBayExtraLeft": 0.338
     },
     {
       "x": -5051.51,
@@ -43632,8 +43645,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 0.35
+      "carriageway": "inbound"
     },
     {
       "x": -5410.55,
@@ -43652,8 +43664,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 1.167
+      "carriageway": "inbound"
     },
     {
       "x": -5412.56,
@@ -43672,8 +43683,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 1.984
+      "carriageway": "inbound"
     },
     {
       "x": -5414.56,
@@ -43692,8 +43702,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 2.8
+      "carriageway": "inbound"
     },
     {
       "x": -5416.56,
@@ -43712,8 +43721,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 3.5
+      "carriageway": "inbound"
     },
     {
       "x": -5418.56,
@@ -43732,8 +43740,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 3.5
+      "carriageway": "inbound"
     },
     {
       "x": -5420.56,
@@ -43752,8 +43759,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 3.5
+      "carriageway": "inbound"
     },
     {
       "x": -5422.56,
@@ -43772,8 +43778,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 3.5
+      "carriageway": "inbound"
     },
     {
       "x": -5424.56,
@@ -43792,8 +43797,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 3.5
+      "carriageway": "inbound"
     },
     {
       "x": -5426.57,
@@ -43812,8 +43816,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 2.8
+      "carriageway": "inbound"
     },
     {
       "x": -5428.57,
@@ -43832,8 +43835,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 1.984
+      "carriageway": "inbound"
     },
     {
       "x": -5430.57,
@@ -43852,8 +43854,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 1.167
+      "carriageway": "inbound"
     },
     {
       "x": -5432.57,
@@ -43872,8 +43873,7 @@
       "layer": 0,
       "isExpressway": true,
       "oneWay": true,
-      "carriageway": "inbound",
-      "busBayExtraLeft": 0.35
+      "carriageway": "inbound"
     },
     {
       "x": -5434.42,

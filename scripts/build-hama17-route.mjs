@@ -261,7 +261,7 @@ const STOP_SPECS = [
   { id: 'hama17_08_koenbashi', name: '公園橋', reading: 'こうえんばし', lat: 35.45521, lon: 139.58091, minRaw: 319, maxRaw: 335, isBusBay: false },
   { id: 'hama17_09_hoshikawa_ramp', name: '星川ランプ', reading: 'ほしかわらんぷ', lat: 35.45959, lon: 139.58717, minRaw: 374, maxRaw: 386, isBusBay: false },
   { id: 'hama17_10_fujitsuka_in', name: '藤塚町', reading: 'ふじつかちょう', lat: 35.44968, lon: 139.56868, minRaw: 423, maxRaw: 432, isBusBay: true },
-  { id: 'hama17_11_imaicho_in', name: '今井町［横浜新道］', reading: 'いまいちょう', lat: 35.44320, lon: 139.56120, minRaw: 454, maxRaw: 460, isBusBay: true },
+  { id: 'hama17_11_imaicho_in', name: '今井町［横浜新道］', reading: 'いまいちょう', lat: 35.44600, lon: 139.56546, minRaw: 435, maxRaw: 442, isBusBay: true },
   { id: 'hama17_12_golfjo_in', name: '横浜ゴルフ場下［側道］', reading: 'よこはまごるふじょうした', lat: 35.44134, lon: 139.55882, minRaw: 478, maxRaw: 488, isBusBay: false },
   { id: 'hama17_13_shinanocho_in', name: '品濃町［側道］', reading: 'しなのちょう', lat: 35.43625, lon: 139.55521, minRaw: 498, maxRaw: 515, isBusBay: false },
   { id: 'hama17_14_higashitotsuka_end', name: '東戸塚駅西口', reading: 'ひがしとつかえきにしぐち', lat: 35.43081, lon: 139.55588, minRaw: 542, maxRaw: 549, isBusBay: false },
@@ -1191,7 +1191,7 @@ async function main() {
 
   // スプライン後のリボン折り返しがある場合のみ局所的コーナー平滑を実行（通常は0回）
   if (computeNormalsAndFolds(pts) > 0) {
-    const anchor11XZ = latLonToXZ(35.44320, 139.56120);
+    const anchor11XZ = latLonToXZ(35.44600, 139.56546);
     const anchor5XZ = latLonToXZ(35.45175, 139.57205);
     const protectedIndices = new Set();
     for (let i = 0; i < pts.length; i++) {
