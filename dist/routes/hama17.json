@@ -51688,7 +51688,9 @@
       "directionPass": "outbound",
       "snapDistM": 2.5,
       "hasSignal": true,
-      "skipAutoCrosswalk": true
+      "skipAutoCrosswalk": true,
+      "name": "東戸塚駅西口",
+      "nameEn": "Higashi-Totsuka Sta. West"
     },
     {
       "s": 213,
@@ -51702,7 +51704,9 @@
       "intersectionGroupId": 2,
       "directionPass": "outbound",
       "snapDistM": 0.23,
-      "hasSignal": true
+      "hasSignal": true,
+      "name": "東戸塚消防署前",
+      "nameEn": "Higashi-Totsuka Fire Sta."
     },
     {
       "s": 674.96,
@@ -51716,7 +51720,10 @@
       "intersectionGroupId": 3,
       "directionPass": "outbound",
       "snapDistM": 1.16,
-      "hasSignal": true
+      "hasSignal": true,
+      "name": "品濃橋",
+      "nameEn": "Shinonohashi",
+      "overheadSign": "横浜新道・保土ケ谷方面"
     },
     {
       "s": 1500.9,
@@ -51734,7 +51741,11 @@
       "skipAutoCrosswalk": true,
       "stopLineOffsetM": 23,
       "fullStopLine": true,
-      "phaseRole": "main"
+      "phaseRole": "main",
+      "name": "国際ゴルフ橋南側",
+      "nameEn": "Kokusai Golf Bridge S.",
+      "overheadSign": "E83 横浜新道 入口",
+      "pedestrianBridge": true
     },
     {
       "s": 3856.44,
@@ -51748,7 +51759,10 @@
       "intersectionGroupId": 5,
       "directionPass": "outbound",
       "snapDistM": 0.03,
-      "hasSignal": true
+      "hasSignal": true,
+      "name": "藤塚インター",
+      "nameEn": "Fujitsuka IC",
+      "overheadSign": "川島町・星川ランプ"
     },
     {
       "s": 5279.51,
@@ -51762,7 +51776,10 @@
       "intersectionGroupId": 6,
       "directionPass": "outbound",
       "snapDistM": 2.47,
-      "hasSignal": true
+      "hasSignal": true,
+      "name": "横浜新道星川入口",
+      "nameEn": "Yokohama-Shindo Hoshikawa Ent.",
+      "wideIntersection": true
     },
     {
       "s": 8698.54,
@@ -51781,7 +51798,10 @@
       "stopLineOffsetM": 2.5,
       "fullStopLine": true,
       "signalVisualForwardOffsetM": 15.5,
-      "phaseRole": "cross"
+      "phaseRole": "cross",
+      "name": "国際ゴルフ橋南側",
+      "nameEn": "Kokusai Golf Bridge S.",
+      "pedestrianBridge": true
     },
     {
       "s": 9522.61,
@@ -51795,7 +51815,9 @@
       "intersectionGroupId": 3,
       "directionPass": "inbound",
       "snapDistM": 1.18,
-      "hasSignal": true
+      "hasSignal": true,
+      "name": "品濃橋",
+      "nameEn": "Shinonohashi"
     },
     {
       "s": 9984.57,
@@ -51809,7 +51831,9 @@
       "intersectionGroupId": 2,
       "directionPass": "inbound",
       "snapDistM": 0.3,
-      "hasSignal": true
+      "hasSignal": true,
+      "name": "東戸塚消防署前",
+      "nameEn": "Higashi-Totsuka Fire Sta."
     },
     {
       "s": 10095.42,
@@ -51824,7 +51848,9 @@
       "directionPass": "inbound",
       "snapDistM": 10.31,
       "hasSignal": true,
-      "skipAutoCrosswalk": true
+      "skipAutoCrosswalk": true,
+      "name": "東戸塚駅西口",
+      "nameEn": "Higashi-Totsuka Sta. West"
     }
   ],
   "sideRoads": [

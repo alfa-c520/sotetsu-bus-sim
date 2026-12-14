@@ -405,6 +405,7 @@ class SotetsuBusSimApp {
       hazard: false,
       headlights: true,
       braking: false,
+      handbrake: false,
       boardingActive: false,
     };
 
@@ -957,7 +958,6 @@ class SotetsuBusSimApp {
       const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, rawFrameDt));
 
       const input = this.input.poll();
-      winkerState.braking = input.brake > 0.02 || Boolean(input.handbrake) || Boolean(physics.parkingBrake);
 
       // 物理・サスペンション・ゲーム進行は 60Hz 固定タイムステップで更新（一時停止P中は停止しつつ俯瞰カメラ操作のみ継続）
       let alpha = 1;
@@ -974,6 +974,10 @@ class SotetsuBusSimApp {
         });
         alpha = res.alpha;
       }
+
+      const activeBrake = simPaused ? (Number(input.brake) || 0) : physics.effectiveBrake;
+      winkerState.handbrake = Boolean(input.handbrake);
+      winkerState.braking = activeBrake > 0.05 || Boolean(physics.parkingBrake) || winkerState.handbrake;
 
       const renderPose = simPaused ? physics : physics.getInterpolatedState(alpha);
       world.update(elapsed, renderPose);

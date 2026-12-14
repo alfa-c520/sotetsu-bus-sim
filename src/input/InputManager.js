@@ -101,8 +101,8 @@ export const CONTROLLER_PRESETS = {
   gt_force_separate: {
     label: 'Logicool GT Force / ハンコン（分離ペダル）',
     steering: { axis: 0, invert: false, mode: 'full', deadzone: 0.02, gamma: 1.0, sensitivity: 1.0 },
-    throttle: { inputType: 'axis', button: 7, axis: 1, invert: true, mode: 'full', deadzone: 0.04, sensitivity: 1.0 },
-    brake: { inputType: 'axis', button: 6, axis: 2, invert: true, mode: 'full', deadzone: 0.04, sensitivity: 1.0 },
+    throttle: { inputType: 'axis', button: 7, axis: 1, invert: true, mode: 'full', deadzone: 0.05, sensitivity: 1.0 },
+    brake: { inputType: 'axis', button: 6, axis: 2, invert: true, mode: 'full', deadzone: 0.05, sensitivity: 1.0 },
     buttons: {
       frontDoor: 0,
       midDoor: 1,
@@ -403,6 +403,7 @@ export class InputManager {
         norm = cfg.mode === 'half' ? Math.max(0, v) : (v + 1) * 0.5;
       }
     }
+    norm = Math.max(0, Math.min(1, norm));
     const dz = Math.max(0, Math.min(0.45, Number(cfg.deadzone) || 0));
     const sens = Math.max(0.4, Math.min(2.0, Number(cfg.sensitivity) || 1.0));
     if (norm <= dz) return 0;

@@ -285,7 +285,7 @@ export function buildBusModel(spec) {
   const rightReverseGlow = makeEmissiveLamp(0.21 * sRatio, 0.11 * sRatio, reverseMat, Math.PI, false);
   rightReverseGlow.mesh.position.set(-0.802 * sRatio, 0.504 * sRatio, zRearBumperGlow);
 
-  // 乗降中表示灯（背面左下：前扉または中扉開時にグリーンLED発光 0x00d864/1.8、全閉時は暗緑消灯）
+  // 乗降中表示灯（背面左下：前扉または中扉開時にオレンジLED発光 0xff8800/1.8、全閉時は消灯）
   const buildJoukouchuTextures = () => {
     if (typeof document === 'undefined') return { onTex: null, offTex: null };
     const mk = (bg, fg, border) => {
@@ -310,13 +310,13 @@ export function buildBusModel(spec) {
       return tex;
     };
     return {
-      onTex: mk('#064e3b', '#d1fae5', '#10b981'),
-      offTex: mk('#0c1f17', '#2b4f3f', '#334155'),
+      onTex: mk('#7c2d12', '#fff7ed', '#ff8800'),
+      offTex: mk('#271a12', '#574232', '#334155'),
     };
   };
   const { onTex: jkOnTex, offTex: jkOffTex } = buildJoukouchuTextures();
   const joukouchuMat = new THREE.MeshStandardMaterial({
-    color: 0x1f3a2e,
+    color: 0x3a2618,
     map: jkOffTex,
     emissive: 0x000000,
     emissiveMap: null,
@@ -604,15 +604,17 @@ export function buildBusModel(spec) {
 
       const leftOn = (winkerState.left || winkerState.hazard) && blinkOn;
       const rightOn = (winkerState.right || winkerState.hazard) && blinkOn;
-      const brakeOn = Boolean(winkerState.braking || physics.parkingBrake);
+      const hasEffectiveBrake = Number.isFinite(physics.effectiveBrake);
+      const brakeOn = hasEffectiveBrake
+        ? physics.effectiveBrake > 0.05 || Boolean(physics.parkingBrake) || Boolean(winkerState?.handbrake)
+        : Boolean(winkerState?.braking || physics.parkingBrake);
       const revOn = Boolean(physics.reverseMode);
       const anyDoorOpen =
-        (physics.frontDoorOpen ?? 0) > 0.01 ||
-        (physics.midDoorOpen ?? 0) > 0.01 ||
+        (physics.frontDoorOpen ?? 0) > 0.05 ||
+        (physics.midDoorOpen ?? 0) > 0.05 ||
         Boolean(physics.frontDoorTarget) ||
         Boolean(physics.midDoorTarget);
-      const joukouchuOn =
-        typeof winkerState?.boardingActive === 'boolean' ? winkerState.boardingActive : anyDoorOpen;
+      const joukouchuOn = anyDoorOpen;
 
       const setGlow = (g, on, op = 0.88) => {
         g.mesh.visible = on;
@@ -642,19 +644,19 @@ export function buildBusModel(spec) {
       reverseMat.emissive.setHex(0xffffff);
       reverseMat.emissiveIntensity = revOn ? 1.8 : 0;
 
-      // 乗降中表示灯（乗降アニメーション進行中のみグリーンLED発光 0x00d864 / 強度1.8、完了・全閉時は消灯）
+      // 乗降中表示灯（前扉または中扉が開いている間のみオレンジLED発光 0xff8800 / 強度1.8、両扉全閉時は消灯）
       joukouchuGlow.mesh.visible = true;
       sideJoukouchuGlow.mesh.visible = true;
       if (joukouchuOn) {
         joukouchuMat.map = jkOnTex;
         joukouchuMat.emissiveMap = jkOnTex;
         joukouchuMat.color.setHex(0xffffff);
-        joukouchuMat.emissive.setHex(0x00d864);
+        joukouchuMat.emissive.setHex(0xff8800);
         joukouchuMat.emissiveIntensity = 1.8;
       } else {
         joukouchuMat.map = jkOffTex;
         joukouchuMat.emissiveMap = null;
-        joukouchuMat.color.setHex(0x1f3a2e);
+        joukouchuMat.color.setHex(0x3a2618);
         joukouchuMat.emissive.setHex(0x000000);
         joukouchuMat.emissiveIntensity = 0;
       }

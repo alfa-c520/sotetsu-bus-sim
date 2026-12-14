@@ -271,6 +271,8 @@ const STOP_SPECS = [
 const REAL_SIGNAL_SPECS = [
   {
     groupId: 1,
+    name: '東戸塚駅西口',
+    nameEn: 'Higashi-Totsuka Sta. West',
     crossRoadName: '東戸塚駅西口ロータリー出入口交差点',
     lat: 35.43091,
     lon: 139.55533,
@@ -282,6 +284,8 @@ const REAL_SIGNAL_SPECS = [
   },
   {
     groupId: 2,
+    name: '東戸塚消防署前',
+    nameEn: 'Higashi-Totsuka Fire Sta.',
     crossRoadName: '戸塚消防署東戸塚出張所前交差点（LINKS東戸塚西側）',
     lat: 35.43192,
     lon: 139.55527,
@@ -292,17 +296,22 @@ const REAL_SIGNAL_SPECS = [
   },
   {
     groupId: 3,
+    name: '品濃橋',
+    nameEn: 'Shinonohashi',
     crossRoadName: '品濃橋交差点',
     lat: 35.43580,
     lon: 139.55507,
     passes: [
-      { direction: 'outbound', minRaw: 40, maxRaw: 105 },
+      { direction: 'outbound', minRaw: 40, maxRaw: 105, overheadSign: '横浜新道・保土ケ谷方面' },
       { direction: 'inbound', minRaw: 465, maxRaw: 525 },
     ],
   },
   {
     groupId: 4,
+    name: '国際ゴルフ橋南側',
+    nameEn: 'Kokusai Golf Bridge S.',
     crossRoadName: '国際ゴルフ橋南側交差点（今井IC側道合流部）',
+    pedestrianBridge: true,
     passes: [
       {
         direction: 'outbound',
@@ -314,6 +323,7 @@ const REAL_SIGNAL_SPECS = [
         fullStopLine: true,
         skipAutoCrosswalk: true,
         phaseRole: 'main',
+        overheadSign: 'E83 横浜新道 入口',
       },
       {
         direction: 'inbound',
@@ -331,16 +341,21 @@ const REAL_SIGNAL_SPECS = [
   },
   {
     groupId: 5,
+    name: '藤塚インター',
+    nameEn: 'Fujitsuka IC',
     crossRoadName: '藤塚インター交差点（川島岩間線交差部）',
     lat: 35.45343,
     lon: 139.57604,
-    passes: [{ direction: 'outbound', minRaw: 220, maxRaw: 310 }],
+    passes: [{ direction: 'outbound', minRaw: 220, maxRaw: 310, overheadSign: '川島町・星川ランプ' }],
   },
   {
     groupId: 6,
+    name: '横浜新道星川入口',
+    nameEn: 'Yokohama-Shindo Hoshikawa Ent.',
     crossRoadName: '横浜新道星川入口交差点（星川IC・星川ランプ折り返し部）',
     lat: 35.46027,
     lon: 139.58822,
+    wideIntersection: true,
     passes: [{ direction: 'outbound', minRaw: 320, maxRaw: 392 }],
   },
 ];
@@ -1334,12 +1349,17 @@ async function main() {
         lat: Number(lat.toFixed(6)),
         lon: Number(lon.toFixed(6)),
         waypointIndex: bestIdx,
+        name: spec.name,
+        nameEn: spec.nameEn,
         crossRoadName: spec.crossRoadName,
         intersectionGroupId: spec.groupId,
         directionPass: pass.direction,
         snapDistM: Number(bestDist.toFixed(2)),
         hasSignal: true,
       };
+      if (pass.overheadSign || spec.overheadSign) entry.overheadSign = pass.overheadSign || spec.overheadSign;
+      if (pass.pedestrianBridge || spec.pedestrianBridge) entry.pedestrianBridge = true;
+      if (pass.wideIntersection || spec.wideIntersection) entry.wideIntersection = true;
       if (spec.skipAutoCrosswalk || pass.skipAutoCrosswalk) entry.skipAutoCrosswalk = true;
       if (Number.isFinite(pass.stopLineOffsetM)) entry.stopLineOffsetM = pass.stopLineOffsetM;
       if (pass.fullStopLine) entry.fullStopLine = true;

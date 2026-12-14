@@ -110,6 +110,7 @@ export class BusPhysics {
     this.shiftShock = 0;
     this.airPressureKpa = 820;
     this.wasBraking = false;
+    this.effectiveBrake = 0;
 
     // バス固有機構
     this.frontDoorTarget = false;
@@ -145,6 +146,7 @@ export class BusPhysics {
     this.hillHoldActive = false;
     this.speedLimiterActive = false;
     this.speedWarningActive = false;
+    this.effectiveBrake = 0;
     this._prevPose = null;
 
     // コールバック（音声連携用）
@@ -170,6 +172,7 @@ export class BusPhysics {
       wheelSpin: this.wheelSpin,
       frontDoorOpen: this.frontDoorOpen,
       midDoorOpen: this.midDoorOpen,
+      effectiveBrake: this.effectiveBrake,
     };
   }
 
@@ -195,6 +198,7 @@ export class BusPhysics {
     pose.wheelSpin = prev.wheelSpin + (this.wheelSpin - prev.wheelSpin) * t;
     pose.frontDoorOpen = prev.frontDoorOpen + (this.frontDoorOpen - prev.frontDoorOpen) * t;
     pose.midDoorOpen = prev.midDoorOpen + (this.midDoorOpen - prev.midDoorOpen) * t;
+    pose.effectiveBrake = this.effectiveBrake;
     return pose;
   }
 
@@ -254,6 +258,7 @@ export class BusPhysics {
     this.hillHoldActive = false;
     this.speedLimiterActive = false;
     this.speedWarningActive = false;
+    this.effectiveBrake = 0;
     const ground = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
     this.roadSample = ground.rearSample;
     this.roadSurfaceY = ground.minGroundY;
@@ -297,9 +302,11 @@ export class BusPhysics {
     this.yVel = 0;
     this.curbScraping = false;
     this.hardBraking = false;
+    this.effectiveBrake = 0;
     this.hillHoldActive = false;
     this.speedLimiterActive = false;
     this.speedWarningActive = false;
+    this.effectiveBrake = 0;
     this.tireCurbStatus = {
       fl: false,
       fr: false,
@@ -338,6 +345,7 @@ export class BusPhysics {
     this.rollVel = 0;
     this.yVel = 0;
     this.curbScraping = false;
+    this.effectiveBrake = 0;
     this.hintWaypointIdx = sample.index;
     const ground = this._computeRoadGroundState(this.x, this.z, this.heading, this.hintWaypointIdx);
     this.roadSample = ground.rearSample;
@@ -464,17 +472,19 @@ export class BusPhysics {
     this.hintWaypointIdx = this.roadSample.index;
     this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
 
-    // ドアインターロック＆パーキングブレーキ
+    // ドアインターロック＆パーキングブレーキ（正規化・デッドゾーン処理後の有効ブレーキ踏力 > 0.05）
     const interlocked = this.isDoorInterlocked();
     const rawThrottle = interlocked ? 0 : Math.max(0, Math.min(1, input.throttle || 0));
-    const rawBrake = Math.max(0, Math.min(1, input.brake || 0));
+    const rawBrake = Math.max(0, Math.min(1, Number(input.brake) || 0));
+    const effectiveBrake = rawBrake > 0.05 ? rawBrake : 0;
+    this.effectiveBrake = effectiveBrake;
     const handbrake = Boolean(input.handbrake) || this.parkingBrake || interlocked;
 
     // 車種別アクセルレスポンス（エルガは機敏、エアロスターはマイルド）
     this.smoothedThrottle += (rawThrottle - this.smoothedThrottle) * Math.min(1, p.throttleResponse * clampedDt);
 
     // エアブレーキ解放イベント
-    const brakingNow = rawBrake > 0.18;
+    const brakingNow = effectiveBrake > 0.18;
     if (this.wasBraking && !brakingNow && this.airPressureKpa > 420) {
       this.airPressureKpa = Math.max(380, this.airPressureKpa - 14);
       this.onAirBrakeRelease?.(this.speedKmh);
@@ -539,10 +549,10 @@ export class BusPhysics {
     const exhaustBrake = !this.reverseMode && rawThrottle < 0.05 && this.speed > 2.5 ? p.exhaustBrakeDecel : 0;
 
     const airBrakeEff = Math.max(0.45, Math.min(1.0, this.airPressureKpa / 680));
-    const serviceBrakeDecel = rawBrake * p.maxBrakeDecel * airBrakeEff;
+    const serviceBrakeDecel = effectiveBrake * p.maxBrakeDecel * airBrakeEff;
     const parkingDecel = handbrake ? 7.5 : 0;
     const totalBrakeDecel = serviceBrakeDecel + parkingDecel + exhaustBrake;
-    this.hardBraking = rawBrake > 0.72 && this.speedKmh > 18;
+    this.hardBraking = effectiveBrake > 0.72 && this.speedKmh > 18;
 
     // 速度積分（平坦路ロケット加速抑止のため正味推進加速度をソフトクランプ）
     let netAccel = signedDriveAccel + gradeAccel - airDrag - rolling;
@@ -577,7 +587,7 @@ export class BusPhysics {
     }
 
     // 坂道停止時のヒルホールド/静止摩擦（微小クリープ・振動を完全抑止）
-    if (Math.abs(nextSpeed) < 0.04 && rawThrottle < 0.04 && (rawBrake > 0.06 || handbrake || Math.abs(this.roadGrade) < 0.025)) {
+    if (Math.abs(nextSpeed) < 0.04 && rawThrottle < 0.04 && (effectiveBrake > 0.05 || handbrake || Math.abs(this.roadGrade) < 0.025)) {
       nextSpeed = 0;
     }
 

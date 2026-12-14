@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { computeConvexHull2D, pointInConvexPolygon2D } from './RouteLoader.js';
+import {
+  buildIntersectionNameplateGroup,
+  buildOverheadSignGantry,
+  buildPedestrianBridge,
+  buildWideIntersectionMarkings,
+} from './IntersectionLandmarks.js';
 
 function createAsphaltTexture() {
   const canvas = document.createElement('canvas');
@@ -1093,7 +1099,13 @@ export function buildTrafficSignalDefinitions(routeLoader) {
       signalVisualForwardOffsetM: Number(item.signalVisualForwardOffsetM || 0),
       index: signalIdx,
       intersectionIndex: idx,
+      intersectionGroupId: item.intersectionGroupId ?? null,
       crossRoadName: item.crossRoadName || '交差点',
+      landmarkName: item.name || '',
+      landmarkNameEn: item.nameEn || '',
+      overheadSign: item.overheadSign || '',
+      pedestrianBridge: Boolean(item.pedestrianBridge),
+      wideIntersection: Boolean(item.wideIntersection),
       signalS,
       stopLineS,
       signalSample: proj,
@@ -1163,6 +1175,12 @@ export class WorldBuilder {
     this.trafficLights = [];
     this.placedCrosswalks = [];
     this.placedColoredPavements = [];
+    this.intersectionLandmarks = {
+      nameplates: [],
+      overheadSigns: [],
+      pedestrianBridges: [],
+      wideIntersections: [],
+    };
     this.rootGroup = new THREE.Group();
     this.scene.add(this.rootGroup);
   }
@@ -2081,6 +2099,13 @@ export class WorldBuilder {
       );
     }
 
+    this.intersectionLandmarks = {
+      nameplates: [],
+      overheadSigns: [],
+      pedestrianBridges: [],
+      wideIntersections: [],
+    };
+    const seenBridgePos = [];
     const signalDefs = buildTrafficSignalDefinitions(this.route);
     for (const def of signalDefs) {
       const sp = def.signalSample;
@@ -2106,12 +2131,57 @@ export class WorldBuilder {
       sg.add(pole);
 
       const arm = new THREE.Mesh(armGeo, poleMat);
-      arm.position.set(-1.6, 5.6, 0);
+      if (def.landmarkName) {
+        arm.scale.x = 1.56;
+        arm.position.set(-2.55, 5.6, 0);
+      } else {
+        arm.position.set(-1.6, 5.6, 0);
+      }
       sg.add(arm);
 
       const housing = new THREE.Mesh(housingGeo, boxMat);
       housing.position.set(-2.5, 5.55, 0);
       sg.add(housing);
+
+      if (def.landmarkName) {
+        const plate = buildIntersectionNameplateGroup(def.landmarkName, def.landmarkNameEn);
+        plate.group.position.set(-4.18, 5.55, 0);
+        sg.add(plate.group);
+        this.intersectionLandmarks.nameplates.push(plate);
+      }
+
+      if (def.overheadSign) {
+        const gantry = buildOverheadSignGantry(
+          this.route,
+          def.signalS,
+          def.overheadSign,
+          def.landmarkName || def.crossRoadName
+        );
+        this.rootGroup.add(gantry.group);
+        this.intersectionLandmarks.overheadSigns.push(gantry);
+      }
+
+      if (def.pedestrianBridge && !seenBridgePos.some((b) => Math.hypot(b.x - sp.x, b.z - sp.z) < 35.0)) {
+        seenBridgePos.push({ x: sp.x, z: sp.z });
+        const bridge = buildPedestrianBridge(
+          this.route,
+          def.signalS,
+          def.landmarkName || def.crossRoadName
+        );
+        this.rootGroup.add(bridge.group);
+        this.intersectionLandmarks.pedestrianBridges.push(bridge);
+      }
+
+      if (def.wideIntersection) {
+        const wideMarkings = buildWideIntersectionMarkings(
+          this.route,
+          def.signalS,
+          def.stopLineS,
+          def.landmarkName || def.crossRoadName
+        );
+        this.rootGroup.add(wideMarkings.group);
+        this.intersectionLandmarks.wideIntersections.push(wideMarkings);
+      }
 
       const createLensMat = () =>
         new THREE.MeshStandardMaterial({

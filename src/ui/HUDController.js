@@ -1,5 +1,19 @@
 import { formatDestDisplayText } from '../world/RouteCatalog.js';
 
+export function selectNearbyMinimapIntersections(majorIntersections, busX, busZ, maxCount = 4) {
+  if (!Array.isArray(majorIntersections) || majorIntersections.length === 0) return [];
+  const ranked = [];
+  for (const item of majorIntersections) {
+    if (!item || !item.name || !Number.isFinite(item.x) || !Number.isFinite(item.z)) continue;
+    ranked.push({
+      ...item,
+      distM: Math.hypot(item.x - busX, item.z - busZ),
+    });
+  }
+  ranked.sort((a, b) => a.distM - b.distM);
+  return ranked.slice(0, Math.max(1, maxCount));
+}
+
 export function formatStopBanner(stopStatus, totalStops) {
   if (!stopStatus?.targetStop) {
     return { text: '', distLabel: '' };
@@ -385,6 +399,51 @@ export class HUDController {
       ctx.arc(sx, sy, targetStop && st.index === targetStop.index ? 4.5 : 2.5, 0, Math.PI * 2);
       ctx.fillStyle = targetStop && st.index === targetStop.index ? '#fbbf24' : '#34d399';
       ctx.fill();
+    }
+
+    // 主要交差点マーカー＆自車周辺のコンパクト白ラベル表示
+    const majorList = Array.isArray(routeLoader.majorIntersections)
+      ? routeLoader.majorIntersections
+      : [];
+    for (const inter of majorList) {
+      const ix = inter.x * scale + ox;
+      const iy = inter.z * scale + oz;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix - 2, iy - 2, 4, 4);
+    }
+    const nearbyInts = selectNearbyMinimapIntersections(majorList, physics.x, physics.z, 4);
+    if (nearbyInts.length > 0) {
+      ctx.font = 'bold 9px "Noto Sans JP", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const placedBoxes = [];
+      for (let idx = 0; idx < nearbyInts.length; idx++) {
+        const inter = nearbyInts[idx];
+        const ix = inter.x * scale + ox;
+        const iy = inter.z * scale + oz;
+        const textW = Math.min(84, (ctx.measureText ? ctx.measureText(inter.name).width : inter.name.length * 9) + 6);
+        const boxH = 12;
+        let lx = Math.max(2, Math.min(w - textW - 2, ix + 5));
+        let ly = Math.max(boxH * 0.5 + 2, Math.min(h - boxH * 0.5 - 2, iy - 8));
+
+        // 既出ラベルとの重なり回避
+        for (let shift = 0; shift < 3; shift++) {
+          const overlaps = placedBoxes.some(
+            (b) => Math.abs(lx - b.x) < Math.max(textW, b.w) * 0.85 && Math.abs(ly - b.y) < boxH + 1
+          );
+          if (!overlaps) break;
+          ly = Math.max(boxH * 0.5 + 2, Math.min(h - boxH * 0.5 - 2, ly + (shift % 2 === 0 ? 13 : -26)));
+        }
+        placedBoxes.push({ x: lx, y: ly, w: textW });
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+        ctx.fillRect(lx, ly - boxH * 0.5, textW, boxH);
+        ctx.strokeStyle = idx === 0 ? '#7dd3fc' : 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lx, ly - boxH * 0.5, textW, boxH);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(inter.name, lx + 3, ly + 0.5, textW - 6);
+      }
     }
 
     // 自車マーカー

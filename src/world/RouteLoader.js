@@ -382,6 +382,56 @@ export class RouteLoader {
     });
 
     this._buildDrivableUnionIndex();
+    this.majorIntersections = this._buildMajorIntersections();
+  }
+
+  _buildMajorIntersections() {
+    const rawInts = this.raw.intersections || [];
+    const list = [];
+    for (const item of rawInts) {
+      if (!item) continue;
+      const explicitName = item.name && String(item.name).trim();
+      const fallbackCross =
+        item.crossRoadName && !['市道', '交差点', '県道'].includes(String(item.crossRoadName).trim())
+          ? String(item.crossRoadName).trim()
+          : '';
+      const label = explicitName || fallbackCross;
+      if (!label) continue;
+
+      const proj = this.projectClosestPointOnCurve(
+        item.x,
+        item.z,
+        Number.isInteger(item.waypointIndex) ? item.waypointIndex : -1,
+        40
+      );
+      const existing = list.find(
+        (m) =>
+          (item.intersectionGroupId != null && m.groupId === item.intersectionGroupId) ||
+          Math.hypot(m.x - proj.x, m.z - proj.z) <= 30.0
+      );
+      if (existing) {
+        if (!existing.nameEn && item.nameEn) existing.nameEn = item.nameEn;
+        if (!existing.overheadSign && item.overheadSign) existing.overheadSign = item.overheadSign;
+        if (item.pedestrianBridge) existing.pedestrianBridge = true;
+        if (item.wideIntersection) existing.wideIntersection = true;
+        continue;
+      }
+
+      list.push({
+        name: label,
+        nameEn: item.nameEn || '',
+        groupId: item.intersectionGroupId ?? null,
+        x: proj.x,
+        z: proj.z,
+        s: proj.s,
+        lat: item.lat ?? null,
+        lon: item.lon ?? null,
+        overheadSign: item.overheadSign || '',
+        pedestrianBridge: Boolean(item.pedestrianBridge),
+        wideIntersection: Boolean(item.wideIntersection),
+      });
+    }
+    return list;
   }
 
   _buildDrivableUnionIndex() {
