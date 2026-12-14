@@ -323,13 +323,19 @@ class SotetsuBusSimApp {
     let passingStartS = resolvePassingStartS();
 
     const hideDoors = isPassingMode || isDepotMode;
+    const isCompactViewport = () =>
+      typeof window !== 'undefined' && (window.innerWidth <= 960 || window.innerHeight <= 600);
+    let verifyPanelCollapsed = isCompactViewport();
     document.activeElement?.blur?.();
     document.getElementById('start-screen')?.classList.add('hidden');
     document.getElementById('hud-root')?.classList.remove('hidden');
+    document.querySelector('.next-stop-box')?.classList.toggle('compact-verify-mode', isPassingMode || isDepotMode);
     document.getElementById('passing-measure-hud')?.classList.toggle('hidden', !isPassingMode);
-    document.getElementById('passing-panel')?.classList.toggle('hidden', !isPassingMode);
+    document.getElementById('passing-panel')?.classList.toggle('hidden', !isPassingMode || verifyPanelCollapsed);
+    document.getElementById('btn-pass-expand')?.classList.toggle('hidden', !isPassingMode || !verifyPanelCollapsed);
     document.getElementById('depot-measure-hud')?.classList.toggle('hidden', !isDepotMode);
-    document.getElementById('depot-panel')?.classList.toggle('hidden', !isDepotMode);
+    document.getElementById('depot-panel')?.classList.toggle('hidden', !isDepotMode || verifyPanelCollapsed);
+    document.getElementById('btn-depot-expand')?.classList.toggle('hidden', !isDepotMode || !verifyPanelCollapsed);
     document.getElementById('btn-sw-front-door')?.classList.toggle('hidden', hideDoors);
     document.getElementById('btn-sw-mid-door')?.classList.toggle('hidden', hideDoors);
 
@@ -764,7 +770,7 @@ class SotetsuBusSimApp {
       }
       elPassPauseBtn?.classList.toggle('active', simPaused);
       if (elPassPauseBtn) {
-        elPassPauseBtn.textContent = simPaused ? '▶ 再開[P]' : '⏸ 一時停止[P]';
+        elPassPauseBtn.textContent = simPaused ? '▶ 再開' : '⏸ 一時停止';
       }
       if (depotManager) {
         elDepotTopdownBtn?.classList.toggle('active', cameraCtrl.topDownActive);
@@ -842,6 +848,34 @@ class SotetsuBusSimApp {
     };
 
     const passingAbort = new AbortController();
+    const syncVerifyPanelCollapse = () => {
+      if (isPassingMode) {
+        document.getElementById('passing-panel')?.classList.toggle('hidden', verifyPanelCollapsed);
+        document.getElementById('btn-pass-expand')?.classList.toggle('hidden', !verifyPanelCollapsed);
+      }
+      if (isDepotMode) {
+        document.getElementById('depot-panel')?.classList.toggle('hidden', verifyPanelCollapsed);
+        document.getElementById('btn-depot-expand')?.classList.toggle('hidden', !verifyPanelCollapsed);
+      }
+    };
+    const collapseSig = { signal: passingAbort.signal };
+    document.getElementById('btn-pass-collapse')?.addEventListener('click', () => {
+      verifyPanelCollapsed = true;
+      syncVerifyPanelCollapse();
+    }, collapseSig);
+    document.getElementById('btn-pass-expand')?.addEventListener('click', () => {
+      verifyPanelCollapsed = false;
+      syncVerifyPanelCollapse();
+    }, collapseSig);
+    document.getElementById('btn-depot-collapse')?.addEventListener('click', () => {
+      verifyPanelCollapsed = true;
+      syncVerifyPanelCollapse();
+    }, collapseSig);
+    document.getElementById('btn-depot-expand')?.addEventListener('click', () => {
+      verifyPanelCollapsed = false;
+      syncVerifyPanelCollapse();
+    }, collapseSig);
+    syncVerifyPanelCollapse();
     elClearanceCloseBtn?.addEventListener('click', () => hideClearanceResultModal(), { signal: passingAbort.signal });
     elClearanceRetryBtn?.addEventListener('click', () => performPassingReset(), { signal: passingAbort.signal });
     if (isDepotMode && depotManager) {
@@ -1440,10 +1474,13 @@ class SotetsuBusSimApp {
       this.session.renderer.dispose();
       this.session = null;
     }
+    document.querySelector('.next-stop-box')?.classList.remove('compact-verify-mode');
     document.getElementById('passing-measure-hud')?.classList.add('hidden');
     document.getElementById('passing-panel')?.classList.add('hidden');
+    document.getElementById('btn-pass-expand')?.classList.add('hidden');
     document.getElementById('depot-measure-hud')?.classList.add('hidden');
     document.getElementById('depot-panel')?.classList.add('hidden');
+    document.getElementById('btn-depot-expand')?.classList.add('hidden');
     document.getElementById('depot-result-modal')?.classList.add('hidden');
     document.getElementById('hud-mirror-left')?.classList.add('hidden');
     document.getElementById('hud-mirror-right')?.classList.add('hidden');

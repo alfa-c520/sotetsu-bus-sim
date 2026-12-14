@@ -8,8 +8,8 @@
     <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <title>相鉄バス 3Dシミュレーター</title>
-    <script type="module" crossorigin src="./assets/index-B8upaV1X.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B-mlvhcr.css">
+    <script type="module" crossorigin src="./assets/index-Byg60A5Q.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DTTKLNPe.css">
   </head>
   <body>
     <canvas id="sim-canvas"></canvas>
@@ -144,44 +144,44 @@
           <div id="hud-boarding-info" class="boarding-info hidden"></div>
           <div id="passing-measure-hud" class="passing-measure-hud hidden">
             <div class="pm-item">
-              <span class="pm-label">① 左歩道縁石</span>
+              <span class="pm-label">① 縁石</span>
               <strong id="pass-curb-cm" class="pm-value">-- cm</strong>
               <small id="pass-tire-status" class="pm-sub">タイヤ正常</small>
             </div>
             <div class="pm-item">
-              <span class="pm-label">② 対向バス最短</span>
+              <span class="pm-label">② 対向</span>
               <strong id="pass-oncoming-cm" class="pm-value">-- cm</strong>
               <small id="pass-oncoming-kind" class="pm-sub">車体/ミラー</small>
             </div>
             <div class="pm-item">
-              <span class="pm-label">③ 電柱・標識最短</span>
+              <span class="pm-label">③ 電柱</span>
               <strong id="pass-obstacle-cm" class="pm-value">-- cm</strong>
               <small id="pass-obstacle-status" class="pm-sub">電柱/標識/ミラー</small>
             </div>
             <div class="pm-item pm-meta">
-              <span class="pm-label">現在車道有効幅員</span>
+              <span class="pm-label">幅員</span>
               <strong id="pass-road-width" class="pm-value-sm">-- m</strong>
               <small id="pass-ai-status" class="pm-sub">モード: 理論限界</small>
             </div>
           </div>
           <div id="depot-measure-hud" class="passing-measure-hud hidden">
             <div class="pm-item">
-              <span class="pm-label">① 左右隣接バス最短</span>
+              <span class="pm-label">① 左右</span>
               <strong id="depot-adj-cm" class="pm-value">-- cm</strong>
               <small id="depot-adj-sub" class="pm-sub">車体/ミラー</small>
             </div>
             <div class="pm-item">
-              <span class="pm-label">② 後端〜背面フェンス</span>
+              <span class="pm-label">② 背面</span>
               <strong id="depot-back-cm" class="pm-value">-- cm</strong>
               <small id="depot-back-sub" class="pm-sub">第2駐車場/外周壁</small>
             </div>
             <div class="pm-item">
-              <span class="pm-label">③ 建屋・施設最短</span>
+              <span class="pm-label">③ 施設</span>
               <strong id="depot-obs-cm" class="pm-value">-- cm</strong>
               <small id="depot-obs-sub" class="pm-sub">庁舎/駐車場/洗車機</small>
             </div>
             <div class="pm-item pm-meta">
-              <span class="pm-label">指定枠 / 切り返し</span>
+              <span class="pm-label">指定枠</span>
               <strong id="depot-target-label" class="pm-value-sm">--</strong>
               <small id="depot-status-sub" class="pm-sub">角度差 --°</small>
             </div>
@@ -199,12 +199,15 @@
             <button type="button" tabindex="-1" id="btn-hud-reset" title="路面復帰 [R]">↺</button>
             <button type="button" tabindex="-1" id="btn-hud-menu" title="メニュー">≡</button>
           </div>
+          <button type="button" tabindex="-1" id="btn-pass-expand" class="panel-expand-pill hidden">⚙ 検証パネル</button>
+          <button type="button" tabindex="-1" id="btn-depot-expand" class="panel-expand-pill depot-expand-pill hidden">⚙ 検証パネル</button>
           <div id="passing-panel" class="passing-panel hidden">
             <div class="pp-header">
-              <span>離合検証パネル</span>
+              <span class="pp-title">離合検証</span>
               <div class="pp-head-actions">
-                <button type="button" tabindex="-1" id="btn-pass-pause" class="pp-btn pp-pause-btn">⏸ 一時停止[P]</button>
+                <button type="button" tabindex="-1" id="btn-pass-pause" class="pp-btn pp-pause-btn">⏸ 一時停止</button>
                 <button type="button" tabindex="-1" id="btn-pass-reset" class="pp-reset-btn">↺ リセット</button>
+                <button type="button" tabindex="-1" id="btn-pass-collapse" class="pp-collapse-btn" title="パネルを折りたたむ">✕</button>
               </div>
             </div>
             <div id="pass-start-panel-row" class="pp-start-grid">
@@ -212,7 +215,7 @@
               <button type="button" tabindex="-1" class="pp-btn" data-pass-panel-start="before_signal">交差点手前(停止線)</button>
             </div>
             <div class="pp-row">
-              <button type="button" tabindex="-1" id="btn-pass-topdown" class="pp-btn">真上俯瞰 [T]</button>
+              <button type="button" tabindex="-1" id="btn-pass-topdown" class="pp-btn">俯瞰 [T]</button>
               <button type="button" tabindex="-1" id="btn-pass-zoom-in" class="pp-btn pp-sm">＋</button>
               <button type="button" tabindex="-1" id="btn-pass-zoom-out" class="pp-btn pp-sm">－</button>
               <button type="button" tabindex="-1" id="btn-pass-follow" class="pp-btn active">追従</button>
@@ -265,20 +268,21 @@
           </div>
           <div id="depot-panel" class="passing-panel depot-panel hidden">
             <div class="pp-header">
-              <span>横浜営業所 車庫入れパネル</span>
+              <span class="pp-title">車庫入れ設定</span>
               <div class="pp-head-actions">
                 <button type="button" tabindex="-1" id="btn-depot-pause" class="pp-btn pp-pause-btn">⏸ 一時停止</button>
                 <button type="button" tabindex="-1" id="btn-depot-reset" class="pp-reset-btn">↺ やり直し</button>
+                <button type="button" tabindex="-1" id="btn-depot-collapse" class="pp-collapse-btn" title="パネルを折りたたむ">✕</button>
               </div>
             </div>
             <button type="button" tabindex="-1" id="btn-depot-reroll" class="btn-depot-reroll">🎲 枠を再抽選（ランダム配置し直し）</button>
             <div class="depot-area-grid" aria-label="指定エリア選択">
-              <button type="button" tabindex="-1" class="depot-area-btn active" data-depot-area="all">全エリアランダム</button>
-              <button type="button" tabindex="-1" class="depot-area-btn" data-depot-area="main">メイン車庫のみ</button>
-              <button type="button" tabindex="-1" class="depot-area-btn" data-depot-area="lot2">第2駐車場のみ</button>
+              <button type="button" tabindex="-1" class="depot-area-btn active" data-depot-area="all">全エリア</button>
+              <button type="button" tabindex="-1" class="depot-area-btn" data-depot-area="main">メイン車庫</button>
+              <button type="button" tabindex="-1" class="depot-area-btn" data-depot-area="lot2">第2駐車場</button>
             </div>
             <div class="pp-row">
-              <button type="button" tabindex="-1" id="btn-depot-topdown" class="pp-btn active">真上俯瞰 [T]</button>
+              <button type="button" tabindex="-1" id="btn-depot-topdown" class="pp-btn active">俯瞰 [T]</button>
               <button type="button" tabindex="-1" id="btn-depot-zoom-in" class="pp-btn pp-sm">＋</button>
               <button type="button" tabindex="-1" id="btn-depot-zoom-out" class="pp-btn pp-sm">－</button>
               <button type="button" tabindex="-1" id="btn-depot-follow" class="pp-btn active">追従</button>
