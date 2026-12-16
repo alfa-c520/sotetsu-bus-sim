@@ -279,7 +279,7 @@ const REAL_SIGNAL_SPECS = [
     skipAutoCrosswalk: true,
     passes: [
       { direction: 'outbound', minRaw: 0, maxRaw: 40 },
-      { direction: 'inbound', minRaw: 510, maxRaw: 560 },
+      { direction: 'inbound', minRaw: 510, maxRaw: 560, signalArmSide: 'right', matchOutboundHeading: true },
     ],
   },
   {
@@ -1364,8 +1364,25 @@ async function main() {
       if (Number.isFinite(pass.stopLineOffsetM)) entry.stopLineOffsetM = pass.stopLineOffsetM;
       if (pass.fullStopLine) entry.fullStopLine = true;
       if (Number.isFinite(pass.signalVisualForwardOffsetM)) entry.signalVisualForwardOffsetM = pass.signalVisualForwardOffsetM;
+      if (pass.signalArmSide) entry.signalArmSide = pass.signalArmSide;
+      if (Number.isFinite(pass.signalVisualHeadingRad)) entry.signalVisualHeadingRad = pass.signalVisualHeadingRad;
+      if (pass.matchOutboundHeading) entry._matchOutboundHeading = true;
       if (pass.phaseRole) entry.phaseRole = pass.phaseRole;
       intersections.push(entry);
+    }
+  }
+  for (const entry of intersections) {
+    if (!entry._matchOutboundHeading) continue;
+    delete entry._matchOutboundHeading;
+    const outEntry = intersections.find(
+      (it) => it.intersectionGroupId === entry.intersectionGroupId && it.directionPass === 'outbound'
+    );
+    if (outEntry && Number.isInteger(outEntry.waypointIndex)) {
+      const prev = pts[Math.max(0, outEntry.waypointIndex - 1)];
+      const next = pts[Math.min(pts.length - 1, outEntry.waypointIndex + 1)];
+      if (prev && next) {
+        entry.signalVisualHeadingRad = Number(Math.atan2(next.x - prev.x, next.z - prev.z).toFixed(5));
+      }
     }
   }
   intersections.sort((a, b) => a.s - b.s);

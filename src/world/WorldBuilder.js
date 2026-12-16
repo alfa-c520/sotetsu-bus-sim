@@ -1136,6 +1136,8 @@ export function buildTrafficSignalDefinitions(routeLoader) {
       isExclusiveTwoPhase: false,
       fullStopLine: Boolean(item.fullStopLine),
       signalVisualForwardOffsetM: Number(item.signalVisualForwardOffsetM || 0),
+      signalVisualHeadingRad: Number.isFinite(item.signalVisualHeadingRad) ? Number(item.signalVisualHeadingRad) : null,
+      signalArmSide: item.signalArmSide === 'right' ? 'right' : 'left',
       index: signalIdx,
       intersectionIndex: idx,
       intersectionGroupId: item.intersectionGroupId ?? null,
@@ -2251,13 +2253,16 @@ export class WorldBuilder {
       // 進行方向左側の歩道端に信号柱を配置（signalVisualForwardOffsetM で正面奥へ配置可）
       const poleOff = -(sp.roadHalfWidth + 0.8);
       const fwdOff = def.signalVisualForwardOffsetM || 0;
+      const visualHeadingRad = Number.isFinite(def.signalVisualHeadingRad) ? def.signalVisualHeadingRad : sp.heading;
+      const armSign = def.signalArmSide === 'right' ? 1 : -1;
+      const housingX = 2.5 * armSign;
       const sg = new THREE.Group();
       sg.position.set(
         sp.x + sp.rx * poleOff + sp.tx * fwdOff,
         sp.y + 0.16,
         sp.z + sp.rz * poleOff + sp.tz * fwdOff
       );
-      sg.rotation.y = sp.heading;
+      sg.rotation.y = visualHeadingRad;
 
       const pole = new THREE.Mesh(poleGeo, poleMat);
       pole.position.y = 2.5;
@@ -2266,20 +2271,20 @@ export class WorldBuilder {
       const arm = new THREE.Mesh(armGeo, poleMat);
       if (def.landmarkName) {
         arm.scale.x = 1.56;
-        arm.position.set(-2.55, 4.48, 0);
+        arm.position.set(2.55 * armSign, 4.48, 0);
       } else {
-        arm.position.set(-1.6, 4.48, 0);
+        arm.position.set(1.6 * armSign, 4.48, 0);
       }
       sg.add(arm);
 
       const housing = new THREE.Mesh(housingGeo, boxMat);
-      housing.position.set(-2.5, 4.44, 0);
+      housing.position.set(housingX, 4.44, 0);
       sg.add(housing);
 
       if (def.landmarkName) {
         const plate = buildIntersectionNameplateGroup(def.landmarkName, def.landmarkNameEn);
         // 信号アーム中心(z=0)より進行方向手前側(-0.18m)へオフセットし貫通を防止
-        plate.group.position.set(-4.18, 4.44, -0.18);
+        plate.group.position.set(4.18 * armSign, 4.44, -0.18);
         sg.add(plate.group);
         this.intersectionLandmarks.nameplates.push(plate);
       }
@@ -2336,15 +2341,15 @@ export class WorldBuilder {
       // 片面灯器（進行方向に対面する正面 -Z 側のみにレンズ配置、裏面は筐体ボディのみ）
       const gLens = new THREE.Mesh(lensGeo, greenMat);
       gLens.name = 'lens_green_front';
-      gLens.position.set(-2.12, 4.44, -0.16);
+      gLens.position.set(housingX + 0.38, 4.44, -0.16);
       gLens.rotation.y = Math.PI;
       const yLens = new THREE.Mesh(lensGeo, yellowMat);
       yLens.name = 'lens_yellow_front';
-      yLens.position.set(-2.50, 4.44, -0.16);
+      yLens.position.set(housingX, 4.44, -0.16);
       yLens.rotation.y = Math.PI;
       const rLens = new THREE.Mesh(lensGeo, redMat);
       rLens.name = 'lens_red_front';
-      rLens.position.set(-2.88, 4.44, -0.16);
+      rLens.position.set(housingX - 0.38, 4.44, -0.16);
       rLens.rotation.y = Math.PI;
       sg.add(gLens, yLens, rLens);
 
@@ -2368,13 +2373,14 @@ export class WorldBuilder {
         return mesh;
       };
 
-      const greenGlow = createGlowMesh(0x00ff99, -2.12, 'glow_green_front');
-      const yellowGlow = createGlowMesh(0xffca28, -2.50, 'glow_yellow_front');
-      const redGlow = createGlowMesh(0xff2a2a, -2.88, 'glow_red_front');
+      const greenGlow = createGlowMesh(0x00ff99, housingX + 0.38, 'glow_green_front');
+      const yellowGlow = createGlowMesh(0xffca28, housingX, 'glow_yellow_front');
+      const redGlow = createGlowMesh(0xff2a2a, housingX - 0.38, 'glow_red_front');
       sg.add(greenGlow, yellowGlow, redGlow);
 
       this.trafficLights.push({
         ...def,
+        visualHeadingRad,
         group: sg,
         frontLenses: [gLens, yLens, rLens],
         greenMat,

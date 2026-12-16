@@ -51849,6 +51849,8 @@
       "snapDistM": 10.31,
       "hasSignal": true,
       "skipAutoCrosswalk": true,
+      "signalArmSide": "right",
+      "signalVisualHeadingRad": -3.08382,
       "name": "東戸塚駅西口",
       "nameEn": "Higashi-Totsuka Sta. West"
     }
