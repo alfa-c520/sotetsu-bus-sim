@@ -13,13 +13,18 @@ function createAsphaltTexture() {
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#333840';
+  ctx.fillStyle = '#2b3038';
   ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 4500; i++) {
+  // 縦方向のわずかな走行帯コントラスト（縦断勾配・奥行き視認性向上）
+  ctx.fillStyle = 'rgba(20, 24, 30, 0.24)';
+  ctx.fillRect(36, 0, 52, 256);
+  ctx.fillRect(168, 0, 52, 256);
+
+  for (let i = 0; i < 5200; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const v = 38 + Math.floor(Math.random() * 32);
+    const v = 34 + Math.floor(Math.random() * 44);
     ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
     ctx.fillRect(x, y, 2, 2);
   }
@@ -27,6 +32,40 @@ function createAsphaltTexture() {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 16);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRetainingWallTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#9aa3ae';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const v = 136 + Math.floor(Math.random() * 34);
+    ctx.fillStyle = `rgb(${v},${v + 3},${v + 6})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // 垂直方向の伸縮目地（縦目地）：斜面上でも鉛直方向にまっすぐ見え勾配対比を強調
+  ctx.fillStyle = '#4b5563';
+  for (const x of [0, 128]) {
+    ctx.fillRect(x, 0, 5, 256);
+  }
+  ctx.fillStyle = '#6b7280';
+  for (const y of [64, 192]) {
+    ctx.fillRect(0, y, 256, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -1163,7 +1202,7 @@ export const SUN_SHADOW_CONFIG = {
   normalBias: 0.04,
   near: 20,
   far: 500,
-  offset: { x: 110, y: 200, z: 85 },
+  offset: { x: 145, y: 135, z: 110 },
 };
 
 export class WorldBuilder {
@@ -1189,6 +1228,7 @@ export class WorldBuilder {
     this._buildSkyAndLighting();
     this._buildTerrainBase();
     this._buildMainRoad();
+    this._buildSlopeRetainingWalls();
     this._buildSideRoads();
     this._buildExpresswayStructures();
     this._buildOverpassBridges();
@@ -1203,10 +1243,10 @@ export class WorldBuilder {
     this.scene.background = new THREE.Color('#9ec5e8');
     this.scene.fog = new THREE.FogExp2('#b8d4ec', this.quality === 'low' ? 0.0024 : 0.0016);
 
-    const hemi = new THREE.HemisphereLight('#dff0ff', '#4b5548', 0.92);
+    const hemi = new THREE.HemisphereLight('#dff0ff', '#4b5548', 0.78);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff7e8', 1.45);
+    const sun = new THREE.DirectionalLight('#fff7e8', 1.65);
     sun.position.set(SUN_SHADOW_CONFIG.offset.x, SUN_SHADOW_CONFIG.offset.y, SUN_SHADOW_CONFIG.offset.z);
     if (this.quality !== 'low') {
       sun.castShadow = true;
@@ -1315,6 +1355,7 @@ export class WorldBuilder {
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
     this.rootGroup.add(roadMesh);
+    this._mainRoadMask = roadMask;
 
     // Y字・T字合流口の三角形・隙間を覆う舗装パッドメッシュ
     if (roadMask.junctionPads.length > 0) {
@@ -1418,33 +1459,33 @@ export class WorldBuilder {
       this.rootGroup.add(new THREE.Mesh(mergeGeometries(curbParts), curbMat));
     }
 
-    // 中央線（オレンジ/黄線）と外側白線
+    // 中央線（オレンジ/黄線）と外側白線（勾配視認性向上のため高コントラスト＋太幅化）
     const whiteMat = new THREE.MeshBasicMaterial({
-      color: '#eef2f6',
+      color: '#ffffff',
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
     const yellowMat = new THREE.MeshBasicMaterial({
-      color: '#eab308',
+      color: '#facc15',
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
     const leftEdgeLine = buildRibbonGeometry(
       pts,
-      (wp) => -(wp.width * 0.5 - 0.24),
-      (wp) => -(wp.width * 0.5 - 0.39),
-      0.015,
+      (wp) => -(wp.width * 0.5 - 0.22),
+      (wp) => -(wp.width * 0.5 - 0.40),
+      0.016,
       1,
       0.1,
       roadMask.leftSidewalkMask
     );
     const rightEdgeLine = buildRibbonGeometry(
       pts,
-      (wp) => wp.width * 0.5 - 0.39,
-      (wp) => wp.width * 0.5 - 0.24,
-      0.015,
+      (wp) => wp.width * 0.5 - 0.40,
+      (wp) => wp.width * 0.5 - 0.22,
+      0.016,
       1,
       0.1,
       roadMask.rightSidewalkMask
@@ -1454,8 +1495,100 @@ export class WorldBuilder {
       this.rootGroup.add(new THREE.Mesh(mergeGeometries(edgeParts), whiteMat));
     }
 
-    const centerLine = buildRibbonGeometry(pts, () => -0.09, () => 0.09, 0.016, 1, 0.1, roadMask.centerLineMask);
+    const centerLine = buildRibbonGeometry(pts, () => -0.095, () => 0.095, 0.017, 1, 0.1, roadMask.centerLineMask);
     this.rootGroup.add(new THREE.Mesh(centerLine, yellowMat));
+  }
+
+  /**
+   * 縦断勾配区間（|grade| >= 3%）の沿道外側に、鉛直目地を持つコンクリート擁壁を生成し
+   * ワールド鉛直方向と路面傾斜の視覚的対比を強調する
+   */
+  _buildSlopeRetainingWalls() {
+    const pts = this.route?.waypoints || [];
+    if (pts.length < 3) return;
+    const roadMask = this._mainRoadMask;
+    const wallGeos = [];
+
+    for (const side of [-1, 1]) {
+      const mask = side < 0 ? roadMask?.leftSidewalkMask : roadMask?.rightSidewalkMask;
+      const pos = [];
+      const norm = [];
+      const uv = [];
+      const idx = [];
+      let vCursor = 0;
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        if (mask && mask[i] === false) continue;
+        if (a.isOverpass || b.isOverpass || a.isDepot || b.isDepot) continue;
+        const maxAbsGrade = Math.max(Math.abs(a.grade || 0), Math.abs(b.grade || 0));
+        if (maxAbsGrade < 0.03) continue;
+
+        const offA = side < 0
+          ? -(a.width * 0.5 + (a.leftSidewalkWidth ?? 2.6) + (a.busBayExtraLeft || 0) + 0.08)
+          : (a.width * 0.5 + (a.rightSidewalkWidth ?? 2.6) + 0.08);
+        const offB = side < 0
+          ? -(b.width * 0.5 + (b.leftSidewalkWidth ?? 2.6) + (b.busBayExtraLeft || 0) + 0.08)
+          : (b.width * 0.5 + (b.rightSidewalkWidth ?? 2.6) + 0.08);
+
+        const ax = a.x + a.rx * offA;
+        const az = a.z + a.rz * offA;
+        const bx = b.x + b.rx * offB;
+        const bz = b.z + b.rz * offB;
+
+        const botAY = a.y - 3.2;
+        const topAY = a.y + 1.05;
+        const botBY = b.y - 3.2;
+        const topBY = b.y + 1.05;
+
+        const nx = side < 0 ? a.rx : -a.rx;
+        const nz = side < 0 ? a.rz : -a.rz;
+        const uA = (a.s ?? i * 4) * 0.25;
+        const uB = (b.s ?? (i + 1) * 4) * 0.25;
+
+        pos.push(
+          ax, botAY, az,
+          ax, topAY, az,
+          bx, botBY, bz,
+          bx, topBY, bz
+        );
+        norm.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+        uv.push(
+          uA, botAY * 0.25,
+          uA, topAY * 0.25,
+          uB, botBY * 0.25,
+          uB, topBY * 0.25
+        );
+        if (side < 0) idx.push(vCursor, vCursor + 1, vCursor + 2, vCursor + 2, vCursor + 1, vCursor + 3);
+        else idx.push(vCursor, vCursor + 2, vCursor + 1, vCursor + 1, vCursor + 2, vCursor + 3);
+        vCursor += 4;
+      }
+
+      if (idx.length > 0) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setIndex(idx);
+        wallGeos.push(g);
+      }
+    }
+
+    if (wallGeos.length > 0) {
+      const wallTex = createRetainingWallTexture();
+      const wallMat = new THREE.MeshLambertMaterial({
+        color: '#a3adb8',
+        map: wallTex || null,
+        side: THREE.DoubleSide,
+      });
+      const wallMesh = new THREE.Mesh(mergeGeometries(wallGeos), wallMat);
+      wallMesh.name = 'slopeRetainingWalls';
+      wallMesh.receiveShadow = true;
+      wallMesh.castShadow = true;
+      this.rootGroup.add(wallMesh);
+      this.slopeRetainingWallMesh = wallMesh;
+    }
   }
 
   _buildSideRoads() {

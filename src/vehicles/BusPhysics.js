@@ -118,6 +118,7 @@ export class BusPhysics {
     this.frontDoorOpen = 0; // 0..1
     this.midDoorOpen = 0;   // 0..1
     this.parkingBrake = false;
+    this.exhaustBrakeEnabled = false;
     this.kneelingTarget = false;
     this.kneelingAmount = 0; // 0..1
 
@@ -130,6 +131,10 @@ export class BusPhysics {
     this.rollVel = 0;
     this.yVel = 0;
     this.roadGrade = 0;
+    this._prevRoadGrade = 0;
+    this.slopeSin = 0;
+    this.gravityForceN = 0;
+    this.grossMassKg = (spec.physics.mass || 11200) + 800;
     this.roadSample = null;
     this.hintWaypointIdx = 0;
     this.curbScraping = false;
@@ -265,6 +270,9 @@ export class BusPhysics {
     this.y = Math.max(this.roadSample.y, ground.minGroundY);
     this.roadPitch = ground.targetRoadPitch;
     this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
+    this._prevRoadGrade = this.roadGrade;
+    this.slopeSin = this.roadGrade / Math.sqrt(1 + this.roadGrade * this.roadGrade);
+    this.gravityForceN = -this.grossMassKg * 9.81 * this.slopeSin;
     this.capturePrevState();
   }
 
@@ -322,6 +330,9 @@ export class BusPhysics {
     this.y = Math.max(this.roadSample.y, ground.minGroundY);
     this.roadPitch = ground.targetRoadPitch;
     this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
+    this._prevRoadGrade = this.roadGrade;
+    this.slopeSin = this.roadGrade / Math.sqrt(1 + this.roadGrade * this.roadGrade);
+    this.gravityForceN = -this.grossMassKg * 9.81 * this.slopeSin;
     this.capturePrevState();
   }
 
@@ -353,6 +364,9 @@ export class BusPhysics {
     this.y = Math.max(wp.y, ground.minGroundY);
     this.roadPitch = ground.targetRoadPitch;
     this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
+    this._prevRoadGrade = this.roadGrade;
+    this.slopeSin = this.roadGrade / Math.sqrt(1 + this.roadGrade * this.roadGrade);
+    this.gravityForceN = -this.grossMassKg * 9.81 * this.slopeSin;
     this.capturePrevState();
   }
 
@@ -366,6 +380,30 @@ export class BusPhysics {
     if (Math.abs(this.speedKmh) > 1.5) return false;
     this.midDoorTarget = !this.midDoorTarget;
     return true;
+  }
+
+  /** 前扉を絶対指定で開閉する（すでにその状態なら何もしない） */
+  setFrontDoor(open) {
+    if (Math.abs(this.speedKmh) > 1.5) return false;
+    const next = Boolean(open);
+    if (this.frontDoorTarget === next) return false;
+    this.frontDoorTarget = next;
+    return true;
+  }
+
+  /** 中扉を絶対指定で開閉する（すでにその状態なら何もしない） */
+  setMidDoor(open) {
+    if (Math.abs(this.speedKmh) > 1.5) return false;
+    const next = Boolean(open);
+    if (this.midDoorTarget === next) return false;
+    this.midDoorTarget = next;
+    return true;
+  }
+
+  /** 排気ブレーキのON/OFFを切り替える */
+  toggleExhaustBrake() {
+    this.exhaustBrakeEnabled = !this.exhaustBrakeEnabled;
+    return this.exhaustBrakeEnabled;
   }
 
   setDoors(front, mid) {
@@ -468,9 +506,11 @@ export class BusPhysics {
     );
 
     // 路面サンプリング
+    const prevRoadGrade = this._prevRoadGrade ?? this.roadGrade;
     this.roadSample = this.route.sampleRoad(this.x, this.z, this.hintWaypointIdx, this.heading);
     this.hintWaypointIdx = this.roadSample.index;
     this.roadGrade = Math.max(-0.18, Math.min(0.18, this.roadSample.grade));
+    this._prevRoadGrade = this.roadGrade;
 
     // ドアインターロック＆パーキングブレーキ（正規化・デッドゾーン処理後の有効ブレーキ踏力 > 0.05）
     const interlocked = this.isDoorInterlocked();
@@ -542,11 +582,21 @@ export class BusPhysics {
     const driveForce = ((engineTorque * gearRatio * p.finalDrive * 0.86) / wheelRad) * gearTorqueMult;
     const signedDriveAccel = (this.reverseMode ? -driveForce : driveForce) / p.mass;
 
-    // 抵抗・勾配・ブレーキ計算
-    const gradeAccel = -9.81 * this.roadGrade;
+    // 抵抗・勾配・ブレーキ計算（車両総重量 × sinθ に基づく厳密な重力勾配成分 + 排気ブレーキ任意作動）
+    const slopeSin = this.roadGrade / Math.sqrt(1 + this.roadGrade * this.roadGrade);
+    const slopeCos = 1 / Math.sqrt(1 + this.roadGrade * this.roadGrade);
+    const grossMassKg = this.grossMassKg;
+    const gravityForceN = -grossMassKg * 9.81 * slopeSin;
+    this.slopeSin = slopeSin;
+    this.gravityForceN = gravityForceN;
+    const gradeAccel = gravityForceN / grossMassKg;
     const airDrag = (0.5 * 1.225 * p.dragCoeff * p.frontalArea * this.speed * absSpeed) / p.mass;
-    const rolling = Math.sign(this.speed) * (absSpeed > 0.05 ? p.rollingResistance * 9.81 : 0);
-    const exhaustBrake = !this.reverseMode && rawThrottle < 0.05 && this.speed > 2.5 ? p.exhaustBrakeDecel : 0;
+    const rolling = Math.sign(this.speed) * (absSpeed > 0.05 ? p.rollingResistance * 9.81 * slopeCos : 0);
+    const coastingEngineBrake = !this.reverseMode && rawThrottle < 0.05 && this.speed > 2.5 ? 0.16 : 0;
+    const exhaustBrake =
+      !this.reverseMode && this.exhaustBrakeEnabled && rawThrottle < 0.05 && this.speed > 2.5
+        ? p.exhaustBrakeDecel
+        : coastingEngineBrake;
 
     const airBrakeEff = Math.max(0.45, Math.min(1.0, this.airPressureKpa / 680));
     const serviceBrakeDecel = effectiveBrake * p.maxBrakeDecel * airBrakeEff;
@@ -754,9 +804,11 @@ export class BusPhysics {
       -MAX_TOTAL_ROLL_RAD,
       Math.min(MAX_TOTAL_ROLL_RAD, dynamicRoll + this.kneelingAmount * p.kneelingRoll)
     );
+    const gradeChange = absSpeed > 0.5 ? this.roadGrade - prevRoadGrade : 0;
+    const gradeChangePitch = Math.max(-0.018, Math.min(0.018, gradeChange * Math.min(absSpeed, 14) * 0.18));
     const targetPitch = Math.max(
       -MAX_DYNAMIC_ROLL_RAD,
-      Math.min(MAX_DYNAMIC_ROLL_RAD, -longAccel * 0.0045 - this.shiftShock * 0.006)
+      Math.min(MAX_DYNAMIC_ROLL_RAD, -longAccel * 0.0045 - this.shiftShock * 0.006 + gradeChangePitch)
     );
 
     const kPitch = p.suspensionFreq * 20;

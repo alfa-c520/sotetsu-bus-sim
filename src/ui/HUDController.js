@@ -118,6 +118,7 @@ export class HUDController {
       'btn-sw-front-door': 'frontDoor',
       'btn-sw-mid-door': 'midDoor',
       'btn-sw-kneeling': 'kneeling',
+      'btn-sw-exhaust': 'exhaustBrake',
       'btn-sw-dest': 'destination',
       'btn-sw-camera': 'camera',
       'btn-sw-parking': 'parkingBrake',
@@ -332,7 +333,7 @@ export class HUDController {
           this.elGuidance.textContent = `始発乗車中...（残り ${boardRem}名 / 前扉乗車中）`;
           this.elGuidance.className = 'hud-guidance boarding';
         } else if (bs === 'origin_completed') {
-          this.elGuidance.textContent = '始発乗車完了！ 前扉[1]を閉めて発進してください';
+          this.elGuidance.textContent = '始発乗車完了！ 前扉[3]を閉めて発進してください';
           this.elGuidance.className = 'hud-guidance ready';
         } else if (bs === 'stopped_ready' || bs === 'boarding') {
           if (st.isTerminal) {
@@ -384,6 +385,7 @@ export class HUDController {
     setActive('btn-sw-front-door', physics.frontDoorTarget);
     setActive('btn-sw-mid-door', physics.midDoorTarget);
     setActive('btn-sw-kneeling', physics.kneelingTarget);
+    setActive('btn-sw-exhaust', physics.exhaustBrakeEnabled);
     setActive('btn-sw-parking', physics.parkingBrake);
     setActive('btn-sw-reverse', physics.reverseMode);
 

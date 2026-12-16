@@ -42,6 +42,26 @@ export const HUD_MIRROR_CONFIG = {
   leftLookBackZ: -0.80,
 };
 
+// 運転席ビュー限定・リバース連動バックモニター仕様（RP4対応 320x240 RenderTarget / 広角110°）
+export const BACK_MONITOR_CONFIG = {
+  width: 320,
+  height: 240,
+  fov: 110,
+  near: 0.15,
+  far: 45,
+  mountHeightM: 2.92,
+  mountRearOffsetM: 0.04,
+  lookBackDistM: 4.5,
+  lookDownY: 0.0,
+};
+
+// 運転席カメラのピッチ追従率（勾配65%追従 / 35%水平維持 + エアサス揺動反映）
+export const COCKPIT_PITCH_CONFIG = {
+  followRatio: 0.65,
+  horizonRatio: 0.35,
+  suspPitchGain: 1.35,
+};
+
 export class CameraController {
   constructor(renderer, scene, busModel, spec, quality = 'standard', options = {}) {
     this.renderer = renderer;
@@ -96,6 +116,37 @@ export class CameraController {
     this._hudBlitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this._hudBlitLeft = this._createMirrorBlitPass('left', this.getMirrorRig('left'));
     this._hudBlitRight = this._createMirrorBlitPass('right', this.getMirrorRig('right'));
+
+    // リバース連動バックモニター用RenderTarget＆鏡像ブリットパス
+    this._reverseActive = false;
+    this.cockpitPitchRad = 0;
+    this.backMonitorRig = this._createBackMonitorRig();
+    this._hudBlitBack = this._createMirrorBlitPass('back', this.backMonitorRig);
+  }
+
+  _createBackMonitorRig() {
+    const rt = new THREE.WebGLRenderTarget(BACK_MONITOR_CONFIG.width, BACK_MONITOR_CONFIG.height, {
+      type: MIRROR_RT_CONFIG.type,
+      format: MIRROR_RT_CONFIG.format,
+      minFilter: MIRROR_RT_CONFIG.minFilter,
+      magFilter: MIRROR_RT_CONFIG.magFilter,
+      generateMipmaps: MIRROR_RT_CONFIG.generateMipmaps,
+      samples: MIRROR_RT_CONFIG.samples,
+      depthBuffer: MIRROR_RT_CONFIG.depthBuffer,
+      stencilBuffer: MIRROR_RT_CONFIG.stencilBuffer,
+    });
+    rt.texture.wrapS = THREE.ClampToEdgeWrapping;
+    rt.texture.wrapT = THREE.ClampToEdgeWrapping;
+    rt.texture.generateMipmaps = false;
+    rt.texture.colorSpace = THREE.NoColorSpace;
+    const cam = new THREE.PerspectiveCamera(
+      BACK_MONITOR_CONFIG.fov,
+      BACK_MONITOR_CONFIG.width / BACK_MONITOR_CONFIG.height,
+      BACK_MONITOR_CONFIG.near,
+      BACK_MONITOR_CONFIG.far
+    );
+    cam.layers.enableAll();
+    return { id: 'backMonitor', rt, cam };
   }
 
   getMirrorRig(id) {
@@ -250,6 +301,7 @@ export class CameraController {
   }
 
   update(physics, renderDt = 1 / 60) {
+    this._reverseActive = Boolean(physics?.reverseMode);
     const activeView = this.topDownActive ? 'ortho' : this.mode;
     this.busModel.setViewMode?.(activeView);
     const dim = this.spec.dimensions;
@@ -303,8 +355,22 @@ export class CameraController {
     if (this.mode === 'cockpit') {
       const ds = this.spec.driverSeat;
       const eye = toWorld(ds.x, ds.y, ds.z);
-      // 運転席アイポイント（エルガ地上高 2.15m・右側）からフロントガラス越しの広い前方道路を見渡す
-      const lookTarget = toWorld(ds.x + 0.04, ds.y - 0.62, ds.z + 20.0);
+      // 運転席カメラは車体・路面ピッチを65%追従（35%水平維持）＋勾配変化点のサスペンションピッチ反映
+      const cockpitPitch =
+        roadPitch * COCKPIT_PITCH_CONFIG.followRatio +
+        (physics.pitch || 0) * COCKPIT_PITCH_CONFIG.suspPitchGain;
+      this.cockpitPitchRad = cockpitPitch;
+      const lookSinP = Math.sin(cockpitPitch);
+      const lookCosP = Math.cos(cockpitPitch);
+      const fwdDist = 20.0;
+      const relY = -0.62;
+      const localPy = relY * lookCosP - fwdDist * lookSinP;
+      const localPz = relY * lookSinP + fwdDist * lookCosP;
+      const lookTarget = new THREE.Vector3(
+        eye.x + 0.04 * cosH + localPz * sinH,
+        eye.y + localPy,
+        eye.z - 0.04 * sinH + localPz * cosH
+      );
       this.mainCamera.position.copy(eye);
       this.mainCamera.lookAt(lookTarget);
       const kneelRoll = (physics.kneelingAmount || 0) * (this.spec.physics?.kneelingRoll || 0) * 0.85;
@@ -362,6 +428,50 @@ export class CameraController {
         }
         this._mirrorFrameCount++;
       }
+    }
+
+    // 運転席ビュー＋リバースギヤ(R)連動時のみバックモニター映像を更新
+    if (this.isBackMonitorVisible(physics)) {
+      this._renderBackMonitor(toWorld);
+    }
+  }
+
+  _renderBackMonitor(toWorld) {
+    const rig = this.backMonitorRig;
+    if (!rig) return;
+    const dim = this.spec.dimensions;
+    const mountY = Math.min(dim.height - 0.1, BACK_MONITOR_CONFIG.mountHeightM);
+    const mountZ = -dim.rearOverhang + BACK_MONITOR_CONFIG.mountRearOffsetM;
+    const lookZ = -dim.rearOverhang - BACK_MONITOR_CONFIG.lookBackDistM;
+    rig.cam.position.copy(toWorld(0, mountY, mountZ));
+    rig.cam.lookAt(toWorld(0, BACK_MONITOR_CONFIG.lookDownY, lookZ));
+
+    const prevVisibility = this.mirrorRigs.map((r) => ({
+      surface: r.mirrorObj.surface.visible,
+      housing: r.mirrorObj.housing.visible,
+    }));
+    const prevTarget = this.renderer.getRenderTarget();
+    const hadShadowMap = Boolean(this.renderer.shadowMap);
+    const prevShadowAuto = hadShadowMap ? this.renderer.shadowMap.autoUpdate : false;
+
+    try {
+      this.busModel.setMirrorCaptureMode?.(true);
+      for (const r of this.mirrorRigs) {
+        r.mirrorObj.surface.visible = false;
+        r.mirrorObj.housing.visible = false;
+      }
+      if (hadShadowMap) this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.setRenderTarget(rig.rt);
+      this.renderer.clear();
+      this.renderer.render(this.scene, rig.cam);
+    } finally {
+      this.busModel.setMirrorCaptureMode?.(false);
+      this.renderer.setRenderTarget(prevTarget);
+      if (hadShadowMap) this.renderer.shadowMap.autoUpdate = prevShadowAuto;
+      this.mirrorRigs.forEach((r, idx) => {
+        r.mirrorObj.surface.visible = prevVisibility[idx].surface;
+        r.mirrorObj.housing.visible = prevVisibility[idx].housing;
+      });
     }
   }
 
@@ -434,6 +544,55 @@ export class CameraController {
     return !this.topDownActive && this.mode === 'cockpit' && this.mirrorsEnabled;
   }
 
+  isBackMonitorVisible(physics = null) {
+    const rev = physics ? Boolean(physics.reverseMode) : this._reverseActive;
+    return !this.topDownActive && this.mode === 'cockpit' && rev;
+  }
+
+  _computeDefaultBackMonitorRect(viewWidth, viewHeight) {
+    const w = Math.round(Math.max(168, Math.min(256, viewWidth * 0.19)));
+    const h = Math.round((w * 3) / 4);
+    const x = Math.round(Math.max(14, viewWidth * 0.16));
+    const y = Math.round(Math.max(16, viewHeight * 0.28));
+    return { x, y, width: w, height: h };
+  }
+
+  /**
+   * 運転席ビュー + リバース(R)時限定で、ダッシュボード上部のバックモニター映像を鏡像PiP描画する
+   */
+  renderBackMonitor(viewWidth, viewHeight, rect = null, physics = null) {
+    if (!this.isBackMonitorVisible(physics)) return false;
+    const rig = this.backMonitorRig;
+    const blit = this._hudBlitBack;
+    if (!rig || !blit) return false;
+    const safeW = Math.max(1, Math.round(viewWidth || 1280));
+    const safeH = Math.max(1, Math.round(viewHeight || 720));
+    const resolved = rect || this._computeDefaultBackMonitorRect(safeW, safeH);
+    const { x, y, width, height } = resolved;
+    if (width <= 2 || height <= 2) return false;
+
+    const targetAspect = width / height;
+    if (Math.abs(rig.cam.aspect - targetAspect) > 1e-3) {
+      rig.cam.aspect = targetAspect;
+      rig.cam.updateProjectionMatrix();
+    }
+
+    const prevAutoClear = this.renderer.autoClear;
+    try {
+      this.renderer.autoClear = false;
+      this.renderer.setScissorTest?.(true);
+      this.renderer.setViewport?.(x, y, width, height);
+      this.renderer.setScissor?.(x, y, width, height);
+      this.renderer.clearDepth?.();
+      this.renderer.render(blit.scene, this._hudBlitCamera);
+    } finally {
+      if (prevAutoClear !== undefined) this.renderer.autoClear = prevAutoClear;
+      this.renderer.setScissorTest?.(false);
+      this.renderer.setViewport?.(0, 0, safeW, safeH);
+    }
+    return true;
+  }
+
   _computeDefaultHudMirrorRects(viewWidth, viewHeight) {
     const w = Math.round(Math.max(112, Math.min(184, viewWidth * 0.135)));
     const h = Math.round(Math.max(240, Math.min(400, viewHeight * 0.44)));
@@ -490,9 +649,12 @@ export class CameraController {
     for (const rig of this.mirrorRigs) {
       rig.rt.dispose();
     }
+    this.backMonitorRig?.rt.dispose();
     this._hudBlitLeft?.geo.dispose();
     this._hudBlitLeft?.mat.dispose();
     this._hudBlitRight?.geo.dispose();
     this._hudBlitRight?.mat.dispose();
+    this._hudBlitBack?.geo.dispose();
+    this._hudBlitBack?.mat.dispose();
   }
 }

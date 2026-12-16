@@ -1319,6 +1319,47 @@ html, body {
   white-space: nowrap;
 }
 
+/* 運転席ビュー限定・ダッシュボード上部（左ピラー寄り）リバース連動バックモニター */
+.hud-back-monitor {
+  position: fixed;
+  left: clamp(142px, 16.5vw, 224px);
+  bottom: 108px;
+  width: clamp(168px, 19vw, 256px);
+  aspect-ratio: 4 / 3;
+  border: 4px solid #0f172a;
+  border-radius: 10px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 7;
+  overflow: hidden;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 2px rgba(56, 189, 248, 0.45);
+}
+
+.back-monitor-label {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  z-index: 2;
+  background: rgba(15, 23, 42, 0.85);
+  color: #e0f2fe;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.back-monitor-guides {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9));
+}
+
 /* 画面上部 リアルタイム最接近警告（100cm以内表示・30cm未満赤色強調） */
 .hud-proximity-alert {
   position: fixed;
@@ -1608,5 +1649,11 @@ html, body {
   .hud-switches .sw-btn {
     padding: 4px 6px;
     font-size: 10px;
+  }
+
+  .hud-back-monitor {
+    left: clamp(132px, 16vw, 190px);
+    bottom: 58px;
+    width: 152px;
   }
 }

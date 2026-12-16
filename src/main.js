@@ -523,6 +523,7 @@ class SotetsuBusSimApp {
 
     const elMirrorLeft = document.getElementById('hud-mirror-left');
     const elMirrorRight = document.getElementById('hud-mirror-right');
+    const elBackMonitor = document.getElementById('hud-back-monitor');
     const elProximityAlert = document.getElementById('hud-proximity-alert');
     const elProximityCm = document.getElementById('hud-proximity-cm');
     const elProximityDetail = document.getElementById('hud-proximity-detail');
@@ -691,11 +692,38 @@ class SotetsuBusSimApp {
           this.audio.playDoorOperation(physics.frontDoorTarget);
         }
       },
+      frontDoorOpen: () => {
+        if (isPassingMode || isDepotMode) return;
+        if (physics.setFrontDoor(true)) {
+          this.audio.playDoorOperation(true);
+        }
+      },
+      frontDoorClose: () => {
+        if (isPassingMode || isDepotMode) return;
+        if (physics.setFrontDoor(false)) {
+          this.audio.playDoorOperation(false);
+        }
+      },
       midDoor: () => {
         if (isPassingMode || isDepotMode) return;
         if (physics.toggleMidDoor()) {
           this.audio.playDoorOperation(physics.midDoorTarget);
         }
+      },
+      midDoorOpen: () => {
+        if (isPassingMode || isDepotMode) return;
+        if (physics.setMidDoor(true)) {
+          this.audio.playDoorOperation(true);
+        }
+      },
+      midDoorClose: () => {
+        if (isPassingMode || isDepotMode) return;
+        if (physics.setMidDoor(false)) {
+          this.audio.playDoorOperation(false);
+        }
+      },
+      exhaustBrake: () => {
+        physics.toggleExhaustBrake();
       },
       kneeling: () => {
         if (physics.toggleKneeling()) {
@@ -1423,8 +1451,10 @@ class SotetsuBusSimApp {
       );
 
       const showHudMirrors = cameraCtrl.isHudMirrorsVisible();
+      const showBackMonitor = cameraCtrl.isBackMonitorVisible(physics);
       elMirrorLeft?.classList.toggle('hidden', !showHudMirrors);
       elMirrorRight?.classList.toggle('hidden', !showHudMirrors);
+      elBackMonitor?.classList.toggle('hidden', !showBackMonitor);
 
       renderer.render(scene, cameraCtrl.getActiveCamera());
       if (showHudMirrors) {
@@ -1452,6 +1482,23 @@ class SotetsuBusSimApp {
           }
         }
         cameraCtrl.renderHudMirrors(viewW, viewH, rects);
+      }
+      if (showBackMonitor) {
+        const viewW = window.innerWidth;
+        const viewH = window.innerHeight;
+        let backRect = null;
+        if (elBackMonitor) {
+          const rB = elBackMonitor.getBoundingClientRect();
+          if (rB.width > 4 && rB.height > 4) {
+            backRect = {
+              x: Math.round(rB.left),
+              y: Math.round(viewH - rB.bottom),
+              width: Math.round(rB.width),
+              height: Math.round(rB.height),
+            };
+          }
+        }
+        cameraCtrl.renderBackMonitor(viewW, viewH, backRect, physics);
       }
       this.rafId = requestAnimationFrame(tick);
     };
@@ -1484,6 +1531,7 @@ class SotetsuBusSimApp {
     document.getElementById('depot-result-modal')?.classList.add('hidden');
     document.getElementById('hud-mirror-left')?.classList.add('hidden');
     document.getElementById('hud-mirror-right')?.classList.add('hidden');
+    document.getElementById('hud-back-monitor')?.classList.add('hidden');
     document.getElementById('hud-proximity-alert')?.classList.add('hidden');
     document.getElementById('clearance-result-modal')?.classList.add('hidden');
     document.getElementById('btn-sw-front-door')?.classList.remove('hidden');
