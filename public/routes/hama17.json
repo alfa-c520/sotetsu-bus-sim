@@ -51689,6 +51689,8 @@
       "snapDistM": 2.5,
       "hasSignal": true,
       "skipAutoCrosswalk": true,
+      "phaseRole": "main",
+      "signalVisualHeadingRad": -2.10462,
       "name": "東戸塚駅西口",
       "nameEn": "Higashi-Totsuka Sta. West"
     },
@@ -51849,8 +51851,8 @@
       "snapDistM": 10.31,
       "hasSignal": true,
       "skipAutoCrosswalk": true,
-      "signalArmSide": "right",
-      "signalVisualHeadingRad": -3.08382,
+      "phaseRole": "cross",
+      "signalVisualHeadingRad": -0.17845,
       "name": "東戸塚駅西口",
       "nameEn": "Higashi-Totsuka Sta. West"
     }

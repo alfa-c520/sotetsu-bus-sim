@@ -278,8 +278,8 @@ const REAL_SIGNAL_SPECS = [
     lon: 139.55533,
     skipAutoCrosswalk: true,
     passes: [
-      { direction: 'outbound', minRaw: 0, maxRaw: 40 },
-      { direction: 'inbound', minRaw: 510, maxRaw: 560, signalArmSide: 'right', matchOutboundHeading: true },
+      { direction: 'outbound', minRaw: 0, maxRaw: 40, phaseRole: 'main' },
+      { direction: 'inbound', minRaw: 510, maxRaw: 560, phaseRole: 'cross' },
     ],
   },
   {
@@ -1366,23 +1366,8 @@ async function main() {
       if (Number.isFinite(pass.signalVisualForwardOffsetM)) entry.signalVisualForwardOffsetM = pass.signalVisualForwardOffsetM;
       if (pass.signalArmSide) entry.signalArmSide = pass.signalArmSide;
       if (Number.isFinite(pass.signalVisualHeadingRad)) entry.signalVisualHeadingRad = pass.signalVisualHeadingRad;
-      if (pass.matchOutboundHeading) entry._matchOutboundHeading = true;
       if (pass.phaseRole) entry.phaseRole = pass.phaseRole;
       intersections.push(entry);
-    }
-  }
-  for (const entry of intersections) {
-    if (!entry._matchOutboundHeading) continue;
-    delete entry._matchOutboundHeading;
-    const outEntry = intersections.find(
-      (it) => it.intersectionGroupId === entry.intersectionGroupId && it.directionPass === 'outbound'
-    );
-    if (outEntry && Number.isInteger(outEntry.waypointIndex)) {
-      const prev = pts[Math.max(0, outEntry.waypointIndex - 1)];
-      const next = pts[Math.min(pts.length - 1, outEntry.waypointIndex + 1)];
-      if (prev && next) {
-        entry.signalVisualHeadingRad = Number(Math.atan2(next.x - prev.x, next.z - prev.z).toFixed(5));
-      }
     }
   }
   intersections.sort((a, b) => a.s - b.s);
@@ -1456,6 +1441,20 @@ async function main() {
       width: 15.0,
       length: 3.6,
     });
+
+    // 東戸塚駅西口ロータリー交差点の2基の信号機向きを各横断歩道と平行に設定
+    const cwEastHeading = Math.atan2(eastAxis.tx, eastAxis.tz);
+    const cwNorthHeading = Math.atan2(northAxis.tx, northAxis.tz);
+    const normRad = (r) => {
+      let a = r;
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return Number(a.toFixed(5));
+    };
+    const rotaryOutSig = intersections.find((it) => it.intersectionGroupId === 1 && it.directionPass === 'outbound');
+    const rotaryInSig = intersections.find((it) => it.intersectionGroupId === 1 && it.directionPass === 'inbound');
+    if (rotaryOutSig) rotaryOutSig.signalVisualHeadingRad = normRad(cwEastHeading - Math.PI);
+    if (rotaryInSig) rotaryInSig.signalVisualHeadingRad = normRad(cwNorthHeading - Math.PI);
   } else {
     throw new Error('Failed to locate T-junction arms dynamically for East Totsuka customCrosswalks');
   }
